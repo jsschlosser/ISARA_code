@@ -170,7 +170,7 @@ def run():
   fit_params_mode1 = np.squeeze(grabvalues(OP_Dictionary,'SD_fit_params_mode1')[0]) 
 
   fitparams = np.column_stack((fit_params_mode0,fit_params_mode1))
-  stats_fitparams = StatsCode.Survey(fitparams.T,prctile) 
+  stats_fitparams = Stats_Code.Survey(fitparams.T,prctile) 
 
   cols = ["param","0","50","68","95","100","mn","xstdev","confint-","confint+","npt"]
   colnames = ','.join(e for e in cols)  
@@ -187,7 +187,7 @@ def run():
   x2 = np.vstack((RRI_m,IRI_m,kappa_m,fRH))   
 
   y2 = np.vstack((RRI,IRI,kappa,Cal_fRH))
-  stats_y2 = StatsCode.Survey(y2,prctile)
+  stats_y2 = Stats_Code.Survey(y2,prctile)
   print(len(kappa)) 
 
   dpg = grabvalues(OP_Dictionary,'synthetic_dpg')[0]
@@ -213,7 +213,7 @@ def run():
   D_grd["lbls"] = np.logspace(0,4,5, base=10.0) 
 
   prctile = [10,50,90]
-  stats_sd = StatsCode.Survey(sd1,prctile)
+  stats_sd = Stats_Code.Survey(sd1,prctile)
   pltidx = np.zeros((len(wvl),2)).astype(int)
   j1 = 0
   j2 = 0
@@ -260,7 +260,7 @@ def run():
    #x = x[y>0]
    #y = y[y>0]  
    prctile = [0,10,50,68,90,95,100]
-   stats_dict[i0,:] = np.hstack((wvl[i1],StatsCode.Comparison(x,y,prctile),Npt00,Npt01+Npt02,Npt02))
+   stats_dict[i0,:] = np.hstack((wvl[i1],Stats_Code.Comparison(x,y,prctile),Npt00,Npt01+Npt02,Npt02))
    i0 += 1   #
   #  y = list(itertools.chain(*y))
   #  x = list(itertools.chain(*x))  #
@@ -334,7 +334,7 @@ def run():
    Npt = len((y[idx]))  
    x = x[idx]
    y = y[idx]
-   stats_dict[i0,:] = np.hstack((ws[i2],StatsCode.Comparison(x,y,prctile),Npt00,Npt01+Npt02,Npt02))
+   stats_dict[i0,:] = np.hstack((ws[i2],Stats_Code.Comparison(x,y,prctile),Npt00,Npt01+Npt02,Npt02))
    i0 += 1
    H, xedges, yedges = np.histogram2d(x, y, bins=(64,64),range=([[xymin, xymax], [xymin, xymax]]))
    H = H.T
@@ -400,7 +400,7 @@ def run():
     y = y[idx]  
     x = x[y>0]
     y = y[y>0]  
-    stats_dict[i0,:] = np.hstack((ws[i2],StatsCode.Comparison(x,y,prctile),Npt10,Npt11+Npt12,Npt12))
+    stats_dict[i0,:] = np.hstack((ws[i2],Stats_Code.Comparison(x,y,prctile),Npt10,Npt11+Npt12,Npt12))
     i0 += 1 
     #xymax = np.nanmax(np.vstack((x,y)))
     xymax = xymax_ary[i2]
@@ -515,7 +515,7 @@ def run():
     idx = np.where((np.logical_not(np.isnan(y)))&(np.logical_not(np.isnan(x))))[0]
     x = x[idx]
     y = y[idx]
-    stats_dict[i0,:] = np.hstack((550,StatsCode.Comparison(x,y,prctile),Npt10,Npt11+Npt12,Npt12))
+    stats_dict[i0,:] = np.hstack((550,Stats_Code.Comparison(x,y,prctile),Npt10,Npt11+Npt12,Npt12))
     i0 += 1 
 
   cols = ['param','Dry_Scattering', 'Dry_Scattering', 'Dry_Scattering', 'Dry_Absorption', 
