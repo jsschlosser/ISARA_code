@@ -107,11 +107,11 @@ def run():
    'mathtext.it': 'Times New Roman:italic',
    'mathtext.bf': 'Times New Roman:bold'})  
 
-  output_filename_suffix = f"../ISARA_data_files/ACTIVATE/SyntheticData/activate-mrg-activate-large-smps_hu25_Synthetic_Data"
+  output_filename_suffix = f"../ISARA_data_files/ACTIVATE/SyntheticRetrievals/activate_Synthetic_retrievals"
   output_filename = f'{output_filename_suffix}.npy'
   print(output_filename)
   OP_Dictionary = np.load("./%s"%output_filename,allow_pickle='TRUE')
-  CRI_flag = grabvalues(OP_Dictionary,'attempt_flag_CRI')
+  CRI_flag = grabvalues(OP_Dictionary,'attempt_flag_CRI')[0]
   Npt00 = np.nansum(CRI_flag == 0)
   print(f'Number of points without enough data: {Npt00}')
   Npt01 = np.nansum(CRI_flag == 1)
