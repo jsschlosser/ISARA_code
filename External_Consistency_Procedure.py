@@ -518,7 +518,7 @@ def CaseStudy(
     RSP_data["rri_f"] = np.array(RSP_Dictionary["aerosol_real_fine_556"][flightindx])
     RSP_data["iri_f_unc"] = np.array(RSP_Dictionary["aerosol_imag_fine_556_unc"][flightindx])
     RSP_data["rri_f_unc"] = np.array(RSP_Dictionary["aerosol_real_fine_556_unc"][flightindx])
-    modes = np.array(["fine","coarse",,"dust","total"])
+    modes = np.array(["fine","coarse",,"total"])
     n_modes = len(modes)
     RSP_data["reff"] = np.full((L_rsptime,n_modes-1),np.nan)
     RSP_data["reff_unc"] = np.full((L_rsptime,n_modes-1),np.nan)
