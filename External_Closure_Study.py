@@ -529,9 +529,9 @@ def Run():
             ColmData['min_lon_IS'] = None
             ColmData['max_lon_IS'] = None
             ColmData['lon_RSP'] = None
-            ColmData['Collocated_fine_reff_IS_um'] =None
+            ColmData['Collocated_optical_reff_IS_um'] =None
             ColmData['Collocated_fine_reff_RSP_um'] =None
-            ColmData['Collocated_fine_veff_IS'] =None
+            ColmData['Collocated_optical_veff_IS'] =None
             ColmData['Collocated_fine_veff_RSP'] =None  
             ColmData['Collocated_coarse_reff_IS_um'] =None
             ColmData['Collocated_coarse_reff_RSP_um'] =None
@@ -553,9 +553,9 @@ def Run():
             ColmData['Collocated_optical_N_RSP_cm-3']=None  
 
             ColmStd = {}
-            ColmStd['Collocated_fine_reff_IS_um'] =None
+            ColmStd['Collocated_optical_reff_IS_um'] =None
             ColmStd['Collocated_fine_reff_RSP_um'] =None
-            ColmStd['Collocated_fine_veff_IS'] =None
+            ColmStd['Collocated_optical_veff_IS'] =None
             ColmStd['Collocated_fine_veff_RSP'] =None  
             ColmStd['Collocated_coarse_reff_IS_um'] =None
             ColmStd['Collocated_coarse_reff_RSP_um'] =None
@@ -598,8 +598,8 @@ def Run():
                 for key2 in ColmStd:
                     ColmStd_trimed[key2] = ColmStd[key2][theflg]                  
                 x_col = {}
-                x_col['fine_reff'] = ColmData_trimed['Collocated_fine_reff_IS_um']
-                x_col['fine_veff'] = ColmData_trimed['Collocated_fine_veff_IS']
+                x_col['fine_reff'] = ColmData_trimed['Collocated_optical_reff_IS_um']
+                x_col['fine_veff'] = ColmData_trimed['Collocated_optical_veff_IS']
                 x_col['coarse_reff'] = ColmData_trimed['Collocated_coarse_reff_IS_um']
                 x_col['coarse_veff'] = ColmData_trimed['Collocated_coarse_veff_IS']            
                 x_col['fine_ssa_532_large'] =ColmData_trimed['Collocated_fine_ssa_LARGE']
@@ -611,8 +611,8 @@ def Run():
                 x_col['optical_N'] = ColmData_trimed['Collocated_optical_N_IS_cm-3']
                 x_col['optical_kext'] = ColmData_trimed['Collocated_optical_kext_IS_um2']
                 sdx_col = {}
-                sdx_col['fine_reff'] = ColmStd_trimed['Collocated_fine_reff_IS_um']
-                sdx_col['fine_veff'] = ColmStd_trimed['Collocated_fine_veff_IS']
+                sdx_col['fine_reff'] = ColmStd_trimed['Collocated_optical_reff_IS_um']
+                sdx_col['fine_veff'] = ColmStd_trimed['Collocated_optical_veff_IS']
                 sdx_col['coarse_reff'] = ColmStd_trimed['Collocated_coarse_reff_IS_um']
                 sdx_col['coarse_veff'] = ColmStd_trimed['Collocated_coarse_veff_IS']            
                 sdx_col['fine_ssa_532_large'] =ColmStd_trimed['Collocated_fine_ssa_LARGE']
