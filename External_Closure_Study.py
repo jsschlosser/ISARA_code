@@ -529,17 +529,17 @@ def Run():
             ColmData['min_lon_IS'] = None
             ColmData['max_lon_IS'] = None
             ColmData['lon_RSP'] = None
-            ColmData['Collocated_optical_reff_IS_um'] =None
+            ColmData['Collocated_accumulation_reff_IS_um'] =None
             ColmData['Collocated_fine_reff_RSP_um'] =None
-            ColmData['Collocated_optical_veff_IS'] =None
+            ColmData['Collocated_accumulation_veff_IS'] =None
             ColmData['Collocated_fine_veff_RSP'] =None  
             ColmData['Collocated_coarse_reff_IS_um'] =None
             ColmData['Collocated_coarse_reff_RSP_um'] =None
             ColmData['Collocated_coarse_veff_IS'] =None
             ColmData['Collocated_coarse_veff_RSP'] =None               
             ColmData['Collocated_fine_ssa_LARGE'] =None   
-            ColmData['Collocated_optical_kext_IS_um2'] = None
-            ColmData['Collocated_optical_kext_RSP_um2'] = None
+            ColmData['Collocated_accumulation_kext_IS_um2'] = None
+            ColmData['Collocated_accumulation_kext_RSP_um2'] = None
             for keywvl in wvls:    
                 ColmData[f'Collocated_fine_ssa_{keywvl}_IS'] =None
                 ColmData[f'Collocated_fine_ssa_{keywvl}_RSP'] =None
@@ -553,17 +553,17 @@ def Run():
             ColmData['Collocated_optical_N_RSP_cm-3']=None  
 
             ColmStd = {}
-            ColmStd['Collocated_optical_reff_IS_um'] =None
+            ColmStd['Collocated_accumulation_reff_IS_um'] =None
             ColmStd['Collocated_fine_reff_RSP_um'] =None
-            ColmStd['Collocated_optical_veff_IS'] =None
+            ColmStd['Collocated_accumulation_veff_IS'] =None
             ColmStd['Collocated_fine_veff_RSP'] =None  
             ColmStd['Collocated_coarse_reff_IS_um'] =None
             ColmStd['Collocated_coarse_reff_RSP_um'] =None
             ColmStd['Collocated_coarse_veff_IS'] =None
             ColmStd['Collocated_coarse_veff_RSP'] =None               
             ColmStd['Collocated_fine_ssa_LARGE'] =None  
-            ColmStd['Collocated_optical_kext_IS_um2'] = None
-            ColmStd['Collocated_optical_kext_RSP_um2'] = None
+            ColmStd['Collocated_accumulation_kext_IS_um2'] = None
+            ColmStd['Collocated_accumulation_kext_RSP_um2'] = None
             for keywvl in wvls:    
                 ColmStd[f'Collocated_fine_ssa_{keywvl}_IS'] =None
                 ColmStd[f'Collocated_fine_ssa_{keywvl}_RSP'] =None
@@ -598,8 +598,8 @@ def Run():
                 for key2 in ColmStd:
                     ColmStd_trimed[key2] = ColmStd[key2][theflg]                  
                 x_col = {}
-                x_col['fine_reff'] = ColmData_trimed['Collocated_optical_reff_IS_um']
-                x_col['fine_veff'] = ColmData_trimed['Collocated_optical_veff_IS']
+                x_col['fine_reff'] = ColmData_trimed['Collocated_accumulation_reff_IS_um']
+                x_col['fine_veff'] = ColmData_trimed['Collocated_accumulation_veff_IS']
                 x_col['coarse_reff'] = ColmData_trimed['Collocated_coarse_reff_IS_um']
                 x_col['coarse_veff'] = ColmData_trimed['Collocated_coarse_veff_IS']            
                 x_col['fine_ssa_532_large'] =ColmData_trimed['Collocated_fine_ssa_LARGE']
@@ -609,10 +609,10 @@ def Run():
                 x_col['fine_rri'] = ColmData_trimed['Collocated_fine_rri_IS'] 
                 x_col['fine_iri'] = ColmData_trimed['Collocated_fine_iri_IS'] 
                 x_col['optical_N'] = ColmData_trimed['Collocated_optical_N_IS_cm-3']
-                x_col['optical_kext'] = ColmData_trimed['Collocated_optical_kext_IS_um2']
+                x_col['accumulation_kext'] = ColmData_trimed['Collocated_accumulation_kext_IS_um2']
                 sdx_col = {}
-                sdx_col['fine_reff'] = ColmStd_trimed['Collocated_optical_reff_IS_um']
-                sdx_col['fine_veff'] = ColmStd_trimed['Collocated_optical_veff_IS']
+                sdx_col['fine_reff'] = ColmStd_trimed['Collocated_accumulation_reff_IS_um']
+                sdx_col['fine_veff'] = ColmStd_trimed['Collocated_accumulation_veff_IS']
                 sdx_col['coarse_reff'] = ColmStd_trimed['Collocated_coarse_reff_IS_um']
                 sdx_col['coarse_veff'] = ColmStd_trimed['Collocated_coarse_veff_IS']            
                 sdx_col['fine_ssa_532_large'] =ColmStd_trimed['Collocated_fine_ssa_LARGE']
@@ -622,7 +622,7 @@ def Run():
                 sdx_col['fine_rri'] = ColmStd_trimed['Collocated_fine_rri_IS'] 
                 sdx_col['fine_iri'] = ColmStd_trimed['Collocated_fine_iri_IS'] 
                 sdx_col['optical_N'] = ColmStd_trimed['Collocated_optical_N_IS_cm-3']  
-                sdx_col['optical_kext'] = ColmStd_trimed['Collocated_optical_kext_IS_um2']
+                sdx_col['accumulation_kext'] = ColmStd_trimed['Collocated_accumulation_kext_IS_um2']
                 y_col = {}
                 y_col['fine_reff'] = ColmData_trimed['Collocated_fine_reff_RSP_um']
                 y_col['fine_veff'] = ColmData_trimed['Collocated_fine_veff_RSP']
@@ -635,7 +635,7 @@ def Run():
                 y_col['fine_rri'] = ColmData_trimed['Collocated_fine_rri_RSP'] 
                 y_col['fine_iri'] = ColmData_trimed['Collocated_fine_iri_RSP'] 
                 y_col['optical_N'] = ColmData_trimed['Collocated_optical_N_RSP_cm-3']  
-                y_col['optical_kext'] = ColmData_trimed['Collocated_optical_kext_RSP_um2']
+                y_col['accumulation_kext'] = ColmData_trimed['Collocated_accumulation_kext_RSP_um2']
                 sdy_col = {}
                 sdy_col['fine_reff'] = ColmStd_trimed['Collocated_fine_reff_RSP_um']
                 sdy_col['fine_veff'] = ColmStd_trimed['Collocated_fine_veff_RSP']
@@ -648,7 +648,7 @@ def Run():
                 sdy_col['fine_rri'] = ColmStd_trimed['Collocated_fine_rri_RSP'] 
                 sdy_col['fine_iri'] = ColmStd_trimed['Collocated_fine_iri_RSP'] 
                 sdy_col['optical_N'] = ColmStd_trimed['Collocated_optical_N_RSP_cm-3']   
-                sdy_col['optical_kext'] = ColmStd_trimed['Collocated_optical_kext_RSP_um2']
+                sdy_col['accumulation_kext'] = ColmStd_trimed['Collocated_accumulation_kext_RSP_um2']
                 colnames = ["LegID", "legstart_date_time", "legend_date_time", "RSP_date_time", "Min_insitu_altitude", "Max_insitu_altitude", 'min_lat_IS', 'max_lat_IS', 'lat_RSP', 'min_lon_IS', 'max_lon_IS', 'lon_RSP',"smoke_counts_above_2.5km", "min_LDR_532_HSRL", "mean_LDR_532_HSRL", "max_LDR_532_HSRL",
                              "total_AOT_355", "fine_AOT_355", "coarse_AOT_355", "Lidar_AOT_355", "total_AOT_532", "fine_AOT_532", "coarse_AOT_532", "Lidar_AOT_532", "max_Nc_cm-3_IS",'min_CtoT_ext','mean_CtoT_ext','max_CtoT_ext',"Aircraft_Horizontal_Separation_m", "count"]
                 colnames = ",".join(colnames)
