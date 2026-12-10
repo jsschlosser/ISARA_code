@@ -69,6 +69,7 @@ def Retr_CRI(wvl_dict, val_wvl, measurement_data,CRI_p,LUT_output_variables):
     Results["dry_fit_best_RRI_unitless"] = np.nan
     Results["dry_fit_best_IRI_unitless"] = np.nan
     Results["dry_fit_best_at_grid_edge_unitless"] = np.nan
+    Results["dry_fit_accepted_candidate_count_unitless"] = np.nan
     for wavelength in wvl_dict["sca"]:
         Results[f'dry_cal_sca_coef_{wavelength}_Mm-1'] = None
         Results[f'dry_cal_ext_coef_{wavelength}_Mm-1'] = None
@@ -147,10 +148,13 @@ def Retr_CRI(wvl_dict, val_wvl, measurement_data,CRI_p,LUT_output_variables):
             normalized_residuals[channel_index, best_index]
         )
 
+    accepted_candidates = scores <= FIT_SCORE_THRESHOLD
+    Results["dry_fit_accepted_candidate_count_unitless"] = int(
+        np.count_nonzero(accepted_candidates)
+    )
     if best_score > FIT_SCORE_THRESHOLD:
         return Results
 
-    accepted_candidates = scores <= FIT_SCORE_THRESHOLD
     Results["dry_RRI_unitless"] = float(rri)
     Results["dry_IRI_unitless"] = float(iri)
     Results["dry_uncert_RRI_unitless"] = float(
@@ -242,6 +246,9 @@ def Retr_kappa(wvl_dict,val_wvl,measurement_data,RH,kappa_p,CRI_d,LUT_output_var
         Results[f'wet_cal_ext_coef_{wavelength}_Mm-1'] = None
         Results[f'wet_fit_score_{wavelength}_unitless'] = np.nan
         Results[f'wet_fit_best_kappa_{wavelength}_unitless'] = np.nan
+        Results[f'wet_fit_best_at_grid_edge_{wavelength}_unitless'] = np.nan
+        Results[f'wet_fit_accepted_candidate_count_{wavelength}_unitless'] = np.nan
+        Results[f'wet_uncert_kappa_{wavelength}_unitless'] = np.nan
         Results[f'wet_fit_sca_residual_{wavelength}_Mm-1'] = np.nan
         Results[f'wet_fit_sca_normalized_residual_{wavelength}_unitless'] = np.nan
     if L1 == 0 or L2 == 0:
@@ -292,15 +299,26 @@ def Retr_kappa(wvl_dict,val_wvl,measurement_data,RH,kappa_p,CRI_d,LUT_output_var
         best_kappa = float(kappa_p[best_index])
         Results[f'wet_fit_score_{wavelength}_unitless'] = best_score
         Results[f'wet_fit_best_kappa_{wavelength}_unitless'] = best_kappa
+        finite_kappa = kappa_p[np.isfinite(kappa_p)]
+        Results[f'wet_fit_best_at_grid_edge_{wavelength}_unitless'] = int(
+            best_kappa == np.min(finite_kappa) or best_kappa == np.max(finite_kappa)
+        )
         Results[f'wet_fit_sca_residual_{wavelength}_Mm-1'] = float(
             residuals[best_index]
         )
         Results[f'wet_fit_sca_normalized_residual_{wavelength}_unitless'] = float(
             normalized_residuals[0, best_index]
         )
+        accepted_candidates = scores <= FIT_SCORE_THRESHOLD
+        Results[
+            f'wet_fit_accepted_candidate_count_{wavelength}_unitless'
+        ] = int(np.count_nonzero(accepted_candidates))
         if best_score > FIT_SCORE_THRESHOLD:
             continue
 
+        Results[f'wet_uncert_kappa_{wavelength}_unitless'] = float(
+            np.std(kappa_p[accepted_candidates])
+        )
         Results[f'kappa-{wavelength}_unitless'] = best_kappa
         Results[f'wet_cal_sca_coef_{wavelength}_Mm-1'] = float(
             results['scattering_coefficient'][best_index]

@@ -8,7 +8,8 @@ import sys
 #from pathos.multiprocessing import ProcessPool
 def Run():
     """
-    Runs ISARA retrievals on a set of synthetically generated data for testing the sensitivity of ISARA CRI and kappa retrievals.   
+    Runs paired noisy and clean-optical ISARA retrievals on the synthetic data.
+    The clean control holds the noisy size distribution fixed.
 
     :Authors: Joseph Schlosser
     :Revised: 4 Aug 2026
@@ -57,6 +58,9 @@ def Run():
         data = dict_reconfig(np.load(filename,allow_pickle='TRUE'))
         dry_wvl = data['dry_wavelengths']   
         wet_wvl = data['wet_wavelengths']                       
+        clean_sca = dict()
+        clean_abs = dict()
+        clean_wet_sca = dict()
         noisy_sca = dict()
         noisy_abs = dict()
         noisy_wet_sca = dict()
@@ -64,11 +68,14 @@ def Run():
         Lwvl = len(dry_wvl["sca"])
         for iwvl in range(Lwvl):
             #print(iwvl)
+            clean_sca[f'{dry_wvl["sca"][iwvl]}'] = data[f'dry_sca_coef_{dry_wvl["sca"][iwvl]}']
+            clean_abs[f'{dry_wvl["abs"][iwvl]}'] = data[f'dry_abs_coef_{dry_wvl["abs"][iwvl]}']
             noisy_sca[f'{dry_wvl["sca"][iwvl]}'] = data[f'noisy_dry_sca_coef_{dry_wvl["sca"][iwvl]}']
             noisy_abs[f'{dry_wvl["abs"][iwvl]}'] = data[f'noisy_dry_abs_coef_{dry_wvl["abs"][iwvl]}']
         Lwvl2 = len(wet_wvl["sca"])
         for iwvl in range(Lwvl2):
             #print(iwvl)
+            clean_wet_sca[f'{wet_wvl["sca"][iwvl]}'] = data[f'wet_sca_coef_{wet_wvl["sca"][iwvl]}']
             noisy_wet_sca[f'{wet_wvl["sca"][iwvl]}'] = data[f'noisy_wet_sca_coef_{wet_wvl["sca"][iwvl]}']
         noisy_SD = grabvaluessd(data)
         dpg = data['synthetic_dpg']
@@ -79,7 +86,10 @@ def Run():
 
          
         #pause()
-        return (data, noisy_sd, dpg, noisy_sca, noisy_abs, noisy_wet_sca, dry_wvl, wet_wvl)   
+        return (
+            data, noisy_sd, dpg, clean_sca, clean_abs, clean_wet_sca,
+            noisy_sca, noisy_abs, noisy_wet_sca, dry_wvl, wet_wvl
+        )
     
     def handle_line(i1,dry_wvl, wet_wvl, sd, dpg, measured_Sc_dry, measured_Abs_dry, measured_Sc_wet, CRI_p, kappa_p, LUT_output_variables):
         # So this code may look a bit funky, but we are doing what is called currying. This is simply the idea of returning a function inside of a function. 
@@ -202,7 +212,13 @@ def Run():
 
 
     # import the .ict data into a dictonary
-    (output_dict, noisy_sd, dpg, noisy_sca, noisy_abs, noisy_wet_sca, dry_wvl, wet_wvl) = grab_synthetic_Data(f'../ISARA_data_files/ACTIVATE/SyntheticData/activate-mrg-activate-large-smps_hu25_Synthetic_Data.npy')
+    (
+        output_dict, noisy_sd, dpg, clean_sca, clean_abs, clean_wet_sca,
+        noisy_sca, noisy_abs, noisy_wet_sca, dry_wvl, wet_wvl
+    ) = grab_synthetic_Data(
+        '../ISARA_data_files/ACTIVATE/SyntheticData/'
+        'activate-mrg-activate-large-smps_hu25_Synthetic_Data.npy'
+    )
     L1 = len(noisy_sd[0,:])
     # Loop through each of the rows here using multiprocessing. This will split the rows across multiple different cores. Each row will be its own index in `line_data` 
     # with a tuple full of information. So, for instance, line_data[0] will contain (CRI_dry, CalCoef_dry, meas_coef_dry, Kappa, CalCoef_wet, meas_coef_wet, results) 
@@ -227,6 +243,16 @@ def Run():
             else:
                 output_dict[key2] = np.full((L1),np.nan)
                 output_dict[key2][i1] = results_line[key2]
+        # Hold the noisy size distribution fixed to isolate optical measurement noise.
+        clean_results_line = handle_line(
+            i1, dry_wvl, wet_wvl, noisy_sd, dpg, clean_sca, clean_abs,
+            clean_wet_sca, CRI_p, kappa_p, LUT_output_variables
+        )
+        for key, value in clean_results_line.items():
+            clean_key = f'clean_{key}'
+            if clean_key not in output_dict:
+                output_dict[clean_key] = np.full((L1), np.nan)
+            output_dict[clean_key][i1] = value
     print(output_dict[f"kappa-{dry_wvl["sca"][1]}_unitless"].size)       
     output_filename = 'activate_Synthetic_retrievals'
     np.save(f'../ISARA_data_files/ACTIVATE/SyntheticRetrievals/{output_filename}.npy', output_dict)  
