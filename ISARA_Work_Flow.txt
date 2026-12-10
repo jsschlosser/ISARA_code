@@ -270,11 +270,11 @@ mkdir /mnt/b/ISARA_Repo/ISARA_data_files/ACTIVATE/AmbientDataFiles/
 mkdir /mnt/d/ACTIVATE/AmbientDataFiles/
 mkdir /mnt/e/ACTIVATE/AmbientDataFiles/
 mkdir /mnt/f/Backup/ACTIVATE/AmbientDataFiles/
-mkdir /mnt/b/ISARA_Repo/ISARA_data_files/ACTIVATE/AmbientDataFiles/equiprobable-criSS
-mkdir /mnt/d/ACTIVATE/AmbientDataFiles/equiprobable-criSS
-mkdir /mnt/e/ACTIVATE/AmbientDataFiles/equiprobable-criSS
-mkdir /mnt/f/Backup/ACTIVATE/AmbientDataFiles/equiprobable-criSS
-cd /mnt/b/ISARA_Repo/ISARA_data_files/ACTIVATE/AmbientDataFiles/equiprobable-criSS
+mkdir /mnt/b/ISARA_Repo/ISARA_data_files/ACTIVATE/AmbientDataFiles/equiprobable_kappa-criSS
+mkdir /mnt/d/ACTIVATE/AmbientDataFiles/equiprobable_kappa-criSS
+mkdir /mnt/e/ACTIVATE/AmbientDataFiles/equiprobable_kappa-criSS
+mkdir /mnt/f/Backup/ACTIVATE/AmbientDataFiles/equiprobable_kappa-criSS
+cd /mnt/b/ISARA_Repo/ISARA_data_files/ACTIVATE/AmbientDataFiles/equiprobable_kappa-criSS
 rm *
 cd /mnt/b/ISARA_Repo/ISARA_code
 python3 
@@ -284,14 +284,14 @@ ACTIVATE
 10.5067/ASDC/SUBORBITAL/ACTIVATE/Analysis/ISARA_1
 -activate-large-smps
 SMPS
-AmbientDataFiles/equiprobable-criSS
+AmbientDataFiles/equiprobable_kappa-criSS
 hu25
 6
 Added 'coarse_dndlogdp' and associated dimensions and lower/upper cutoff diameters to the 'derived' group; Added veff variable for all modes to 'derived' group; Corrected units of reff to be um. Extended SD truncation to 2 um for the retrieval step; Extended dry RRI search range to 1.51--1.55 from 1.52--1.54; Set coarse-mode non-absorbing portion to 0. Corrected calculation of f(RH) from ISARA measurements. Lowered gamma adjustment RH to 0 from 40. Spheroidal seasalt properties assumed for coarse-mode; PSD assumed equiprobable; Data produced with SIR SCA instead of MOPSMAP; Fixed long names of source variables to include id. Changed cri retrieval algorithm to allow converging cri solutions by using a scoring method.
 yes
 equiprobable
 KERNEL_n22k16_181_123
-0
+1.2
 no
 1.52
 0.00000001
@@ -304,10 +304,10 @@ CAS,CDP,FCDP
 no
 exit()
 
-cd /mnt/b/ISARA_Repo/ISARA_data_files/ACTIVATE/AmbientDataFiles/equiprobable-criSS
-cp * /mnt/d/ACTIVATE/AmbientDataFiles/equiprobable-criSS
-cp * /mnt/e/ACTIVATE/AmbientDataFiles/equiprobable-criSS
-cp * /mnt/f/Backup/ACTIVATE/AmbientDataFiles/equiprobable-criSS
+cd /mnt/b/ISARA_Repo/ISARA_data_files/ACTIVATE/AmbientDataFiles/equiprobable_kappa-criSS
+cp * /mnt/d/ACTIVATE/AmbientDataFiles/equiprobable_kappa-criSS
+cp * /mnt/e/ACTIVATE/AmbientDataFiles/equiprobable_kappa-criSS
+cp * /mnt/f/Backup/ACTIVATE/AmbientDataFiles/equiprobable_kappa-criSS
 
 
 #3.5) Generate ambient data files assuming coarse mode has equiprobable PSD and is composed of dust
@@ -316,11 +316,11 @@ mkdir /mnt/b/ISARA_Repo/ISARA_data_files/ACTIVATE/AmbientDataFiles/
 mkdir /mnt/d/ACTIVATE/AmbientDataFiles/
 mkdir /mnt/e/ACTIVATE/AmbientDataFiles/
 mkdir /mnt/f/Backup/ACTIVATE/AmbientDataFiles/
-mkdir /mnt/b/ISARA_Repo/ISARA_data_files/ACTIVATE/AmbientDataFiles/equiprobable-criDust
-mkdir /mnt/d/ACTIVATE/AmbientDataFiles/equiprobable-criDust
-mkdir /mnt/e/ACTIVATE/AmbientDataFiles/equiprobable-criDust
-mkdir /mnt/f/Backup/ACTIVATE/AmbientDataFiles/equiprobable-criDust
-cd /mnt/b/ISARA_Repo/ISARA_data_files/ACTIVATE/AmbientDataFiles/equiprobable-criDust
+mkdir /mnt/b/ISARA_Repo/ISARA_data_files/ACTIVATE/AmbientDataFiles/inverse_tophat_kappa-criDust
+mkdir /mnt/d/ACTIVATE/AmbientDataFiles/inverse_tophat_kappa-criDust
+mkdir /mnt/e/ACTIVATE/AmbientDataFiles/inverse_tophat_kappa-criDust
+mkdir /mnt/f/Backup/ACTIVATE/AmbientDataFiles/inverse_tophat_kappa-criDust
+cd /mnt/b/ISARA_Repo/ISARA_data_files/ACTIVATE/AmbientDataFiles/inverse_tophat_kappa-criDust
 rm *
 cd /mnt/b/ISARA_Repo/ISARA_code
 python3 
@@ -330,14 +330,14 @@ ACTIVATE
 10.5067/ASDC/SUBORBITAL/ACTIVATE/Analysis/ISARA_1
 -activate-large-smps
 SMPS
-AmbientDataFiles/equiprobable-criDust
+AmbientDataFiles/inverse_tophat_kappa-criDust
 hu25
 6
-Added 'coarse_dndlogdp' and associated dimensions and lower/upper cutoff diameters to the 'derived' group; Added veff variable for all modes to 'derived' group; Corrected units of reff to be um. Extended SD truncation to 2 um for the retrieval step; Extended dry RRI search range to 1.51--1.55 from 1.52--1.54; Set coarse-mode non-absorbing portion to 0. Corrected calculation of f(RH) from ISARA measurements. Lowered gamma adjustment RH to 0 from 40. Spheroidal dust properties assumed for coarse-mode; PSD assumed equiprobable; Data produced with SIR SCA instead of MOPSMAP; Fixed long names of source variables to include id. Changed cri retrieval algorithm to allow converging cri solutions by using a scoring method.
+Added 'coarse_dndlogdp' and associated dimensions and lower/upper cutoff diameters to the 'derived' group; Added veff variable for all modes to 'derived' group; Corrected units of reff to be um. Extended SD truncation to 2 um for the retrieval step; Extended dry RRI search range to 1.51--1.55 from 1.52--1.54; Set coarse-mode non-absorbing portion to 0. Corrected calculation of f(RH) from ISARA measurements. Lowered gamma adjustment RH to 0 from 40. Spheroidal dust properties assumed for coarse-mode; PSD assumed inverse_tophat; Data produced with SIR SCA instead of MOPSMAP; Fixed long names of source variables to include id. Changed cri retrieval algorithm to allow converging cri solutions by using a scoring method.
 yes
-equiprobable
+inverse_tophat
 KERNEL_n22k16_181_123
-0
+0.1
 no
 1.52
 0.0043
@@ -350,14 +350,57 @@ CAS,CDP,FCDP
 no
 exit()
 
-cd /mnt/b/ISARA_Repo/ISARA_data_files/ACTIVATE/AmbientDataFiles/equiprobable-criDust
-cp * /mnt/d/ACTIVATE/AmbientDataFiles/equiprobable-criDust
-cp * /mnt/e/ACTIVATE/AmbientDataFiles/equiprobable-criDust
-cp * /mnt/f/Backup/ACTIVATE/AmbientDataFiles/equiprobable-criDust
+cd /mnt/b/ISARA_Repo/ISARA_data_files/ACTIVATE/AmbientDataFiles/inverse_tophat_kappa-criDust
+cp * /mnt/d/ACTIVATE/AmbientDataFiles/inverse_tophat_kappa-criDust
+cp * /mnt/e/ACTIVATE/AmbientDataFiles/inverse_tophat_kappa-criDust
+cp * /mnt/f/Backup/ACTIVATE/AmbientDataFiles/inverse_tophat_kappa-criDust
 
 
+#3.6) Generate ambient data files assuming coarse mode is spherical is composed of sea salt
+cd /mnt/b/ISARA_Repo/ISARA_data_files
+mkdir /mnt/b/ISARA_Repo/ISARA_data_files/ACTIVATE/AmbientDataFiles/
+mkdir /mnt/d/ACTIVATE/AmbientDataFiles/
+mkdir /mnt/e/ACTIVATE/AmbientDataFiles/
+mkdir /mnt/f/Backup/ACTIVATE/AmbientDataFiles/
+mkdir /mnt/b/ISARA_Repo/ISARA_data_files/ACTIVATE/AmbientDataFiles/spherical_kappa-criSS
+mkdir /mnt/d/ACTIVATE/AmbientDataFiles/spherical_kappa-criSS
+mkdir /mnt/e/ACTIVATE/AmbientDataFiles/spherical_kappa-criSS
+mkdir /mnt/f/Backup/ACTIVATE/AmbientDataFiles/spherical_kappa-criSS
+cd /mnt/b/ISARA_Repo/ISARA_data_files/ACTIVATE/AmbientDataFiles/spherical_kappa-criSS
+rm *
+cd /mnt/b/ISARA_Repo/ISARA_code
+python3 
+import Gen_Amb_Data_Files
+Gen_Amb_Data_Files.Run()
+ACTIVATE
+10.5067/ASDC/SUBORBITAL/ACTIVATE/Analysis/ISARA_1
+-activate-large-smps
+SMPS
+AmbientDataFiles/spherical_kappa-criSS
+hu25
+6
+Added 'coarse_dndlogdp' and associated dimensions and lower/upper cutoff diameters to the 'derived' group; Added veff variable for all modes to 'derived' group; Corrected units of reff to be um. Extended SD truncation to 2 um for the retrieval step; Extended dry RRI search range to 1.51--1.55 from 1.52--1.54; Set coarse-mode non-absorbing portion to 0. Corrected calculation of f(RH) from ISARA measurements. Lowered gamma adjustment RH to 0 from 40. Spheroidal seasalt properties assumed for coarse-mode; PSD assumed inverse tophat; Data produced with SIR SCA instead of MOPSMAP; Fixed long names of source variables to include id. Changed cri retrieval algorithm to allow converging cri solutions by using a scoring method.
+no
+AerosolLUT_1000_100_0.355_650bins_2325CRI_ln2rKr_Twomey.dat
+1.2
+no
+1.52
+0.00000001
+180
+RHw_DLH_DISKIN_
+yes
+CAS,CDP,FCDP
+20
+1
+no
+exit()
 
-#3.6) Perform external consistency analysis assuming fine particles are spheres and coarse particle are spheroids of 2 possible types (e.g., 3 shapes)
+cd /mnt/b/ISARA_Repo/ISARA_data_files/ACTIVATE/AmbientDataFiles/spherical_kappa-criSS
+cp * /mnt/d/ACTIVATE/AmbientDataFiles/spherical_kappa-criSS
+cp * /mnt/e/ACTIVATE/AmbientDataFiles/spherical_kappa-criSS
+cp * /mnt/f/Backup/ACTIVATE/AmbientDataFiles/spherical_kappa-criSS
+
+#3.7) Perform external consistency analysis assuming fine particles are spheres and coarse particle are spheroids of 2 possible types (e.g., 3 shapes)
 cd /mnt/b/ISARA_Repo/ISARA_data_files
 mkdir /mnt/b/ISARA_Repo/ISARA_data_files/ACTIVATE/ExternalClosure/
 mkdir /mnt/d/ACTIVATE/ExternalClosure/
@@ -374,8 +417,8 @@ python3
 import External_Closure_Study
 External_Closure_Study.Run()
 ACTIVATE
-equiprobable-criSS
-equiprobable-criDust
+spherical_kappa-criSS
+inverse_tophat_kappa-criDust
 ExternalClosure/Sphere-SS-Dust
 KingAir
 Falcon

@@ -606,15 +606,15 @@ def CaseStudy(
                 Collocated_data["IS_Data"]["dndlogdp_coarse"] = coarse_dndlogdp[indx1,:]
                 Collocated_data["IS_Data"]["N5"] = N_5um[indx1]
             Collocated_data["IS_Data"]["N"] = np.full((leg_dur,n_modes),np.nan)
-            Collocated_data["IS_Data"]["reff"] = np.full((leg_dur,n_modes-1),np.nan)
-            Collocated_data["IS_Data"]["veff"] = np.full((leg_dur,n_modes-1),np.nan)
+            Collocated_data["IS_Data"]["reff"] = np.full((leg_dur,n_modes),np.nan)
+            Collocated_data["IS_Data"]["veff"] = np.full((leg_dur,n_modes),np.nan)
             Collocated_data["IS_Data"]["rri"] = np.full((leg_dur,n_modes,n_wvl),np.nan)
             Collocated_data["IS_Data"]["iri"] = np.full((leg_dur,n_modes,n_wvl),np.nan)
             Collocated_data["IS_Data"]["ext"] = np.full((leg_dur,n_modes,n_wvl),np.nan)
             Collocated_data["IS_Data"]["bsc"] = np.full((leg_dur,n_modes,n_wvl),np.nan)
             Collocated_data["IS_Data"]["ldr"] = np.full((leg_dur,n_modes,n_wvl),np.nan)
             Collocated_data["IS_Data"]["ssa"] = np.full((leg_dur,n_modes,n_wvl),np.nan)
-            Collocated_data["IS_Data"]["crs"] = np.full((leg_dur,n_modes,n_wvl),np.nan)
+            Collocated_data["IS_Data"]["crs"] = np.full((leg_dur,n_modes+1,n_wvl),np.nan)
             Collocated_data["IS_Data"]["lr"] = np.full((leg_dur,n_modes,n_wvl-1),np.nan)
             for shptyp in derived_dict_nonspheres:
                 Collocated_data["IS_Data"][f"ext_nonspheres_{shptyp}"] = np.full((leg_dur,n_modes,n_wvl),np.nan)
@@ -624,6 +624,10 @@ def CaseStudy(
                 Collocated_data["IS_Data"][f"crs_nonspheres_{shptyp}"] = np.full((leg_dur,n_modes,n_wvl),np.nan)    
                 Collocated_data["IS_Data"][f"lr_nonspheres_{shptyp}"] = np.full((leg_dur,n_modes,n_wvl-1),np.nan)
             Collocated_data["IS_Data"]["N"][:,-1] = derived_dict_spheres[f"optical_amb_N"][indx1]
+            Collocated_data["IS_Data"]["reff"][:,-1] = derived_dict_spheres[f"accumulation_amb_r_eff"][indx1]
+            Collocated_data["IS_Data"]["veff"][:,-1] = derived_dict_spheres[f"accumulation_amb_v_eff"][indx1]
+            for iwvl in range(n_wvl):
+                Collocated_data["IS_Data"]["crs"][:,-1,iwvl] = derived_dict_spheres[f"accumulation_amb_ext_coef"][indx1,wvl_ID[iwvl]]/derived_dict_spheres[f"accumulation_amb_ext_coef"][indx1,wvl_ID[iwvl]]
             for im in range(n_modes):
                 if im < n_modes-1:
                     Collocated_data["IS_Data"]["N"][:,im] = derived_dict_spheres[f"{modes[im]}_amb_N"][indx1]
@@ -718,9 +722,9 @@ def CaseStudy(
     IS_alt_data["rri"] = np.full((L_ID2,len(altgrid),n_modes,n_wvl,2),np.nan) 
     IS_alt_data["iri"] = np.full((L_ID2,len(altgrid),n_modes,n_wvl,2),np.nan) 
     IS_alt_data["ssa"] = np.full((L_ID2,len(altgrid),n_modes,n_wvl,2),np.nan) 
-    IS_alt_data["reff"] = np.full((L_ID2,len(altgrid),n_modes-1,2),np.nan) 
-    IS_alt_data["veff"] = np.full((L_ID2,len(altgrid),n_modes-1,2),np.nan) 
-    IS_alt_data["crs"] = np.full((L_ID2,len(altgrid),n_modes,n_wvl,2),np.nan) 
+    IS_alt_data["reff"] = np.full((L_ID2,len(altgrid),n_modes,2),np.nan) 
+    IS_alt_data["veff"] = np.full((L_ID2,len(altgrid),n_modes,2),np.nan) 
+    IS_alt_data["crs"] = np.full((L_ID2,len(altgrid),n_modes+1,n_wvl,2),np.nan) 
     IS_alt_data["N5"] = np.full((L_ID2,len(altgrid),2),np.nan) 
     IS_alt_data["ctotextratio"] = np.full((L_ID2,len(altgrid),2),np.nan) 
     IS_alt_data["ext"] = np.full((L_ID2,len(altgrid),n_modes,n_wvl,2),np.nan) 
@@ -747,9 +751,9 @@ def CaseStudy(
     IS_col_data["rri"] = np.full((L_ID2,n_modes,n_wvl,2),np.nan)
     IS_col_data["iri"] = np.full((L_ID2,n_modes,n_wvl,2),np.nan)
     IS_col_data["N"] = np.full((L_ID2,n_modes,2),np.nan)
-    IS_col_data["reff"] = np.full((L_ID2,n_modes-1,2),np.nan)
-    IS_col_data["veff"] = np.full((L_ID2,n_modes-1,2),np.nan)
-    IS_col_data["crs"] = np.full((L_ID2,n_modes,n_wvl,2),np.nan)
+    IS_col_data["reff"] = np.full((L_ID2,n_modes,2),np.nan)
+    IS_col_data["veff"] = np.full((L_ID2,n_modes,2),np.nan)
+    IS_col_data["crs"] = np.full((L_ID2,n_modes+1,n_wvl,2),np.nan)
     IS_col_data["ssa"] = np.full((L_ID2,n_modes,n_wvl,2),np.nan)
     IS_col_data["ssa_m"] = np.full((L_ID2,2),np.nan)
 
@@ -1926,10 +1930,14 @@ def CaseStudy(
         output_dictionary['sigma']['column']['Collocated_optical_N_IS_cm-3'] = np.squeeze(IS_col_data["N"][:,-1,1])
         output_dictionary['data']['column']['Collocated_optical_N_RSP_cm-3'] = np.squeeze(HSRL_col_data["N"][:,0])
         output_dictionary['sigma']['column']['Collocated_optical_N_RSP_cm-3'] = np.squeeze(HSRL_col_data["N"][:,1])   
-        output_dictionary['data']['column']['Collocated_optical_kext_IS_um2'] = np.squeeze(IS_col_data["crs"][:,0,1,0])
-        output_dictionary['sigma']['column']['Collocated_optical_kext_IS_um2'] = np.squeeze(IS_col_data["crs"][:,0,1,1])
-        output_dictionary['data']['column']['Collocated_optical_kext_RSP_um2'] = np.squeeze(RSP_col_data["crs"][:,0,1,0])
-        output_dictionary['sigma']['column']['Collocated_optical_kext_RSP_um2'] = np.squeeze(RSP_col_data["crs_unc"][:,0,1,0])
+        output_dictionary['data']['column']['Collocated_accumulation_kext_IS_um2'] = np.squeeze(IS_col_data["crs"][:,0,1,0])
+        output_dictionary['sigma']['column']['Collocated_accumulation_kext_IS_um2'] = np.squeeze(IS_col_data["crs"][:,0,1,1])
+        output_dictionary['data']['column']['Collocated_accumulation_kext_RSP_um2'] = np.squeeze(RSP_col_data["crs"][:,0,1,0])
+        output_dictionary['sigma']['column']['Collocated_accumulation_kext_RSP_um2'] = np.squeeze(RSP_col_data["crs_unc"][:,0,1,0])
+        output_dictionary['data']['column'][f'Collocated_accumulation_reff_IS_um'] = np.squeeze(IS_col_data["reff"][:,-1,0])
+        output_dictionary['sigma']['column'][f'Collocated_accumulation_reff_IS_um'] = np.squeeze(IS_col_data["reff"][:,-1,1])
+        output_dictionary['data']['column'][f'Collocated_accumulation_veff_IS'] = np.squeeze(IS_col_data["veff"][:,-1,0])
+        output_dictionary['sigma']['column'][f'Collocated_accumulation_veff_IS'] = np.squeeze(IS_col_data["veff"][:,-1,1])
         output_dictionary['data']['vertical']['Collocated_optical_N_legstats'] = naltstats
         output_dictionary['data']['vertical']['Collocated_optical_N_IS'] = IS_alt_data["N"][:,:,-1,0]
         output_dictionary['sigma']['vertical']['Collocated_optical_N_IS'] = IS_alt_data["N"][:,:,-1,1]
