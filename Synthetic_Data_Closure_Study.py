@@ -189,6 +189,12 @@ def run():
       'clean_kappa-550_unitless',
       'wet_uncert_kappa_550_unitless',
       'wet_fit_accepted_candidate_count_550_unitless',
+      'clean_dry_fit_ssa_agreement_tolerance_unitless',
+      'clean_dry_fit_ssa_agreement_max_abs_residual_unitless',
+      'clean_dry_fit_ssa_agreement_passed_unitless',
+      'clean_dry_fit_ssa_agreement_candidate_count_unitless',
+      'clean_dry_fit_ssa_valid_channel_count_unitless',
+      'clean_dry_fit_ssa_fallback_used_unitless',
   )
   missing_clean_keys = [key for key in required_clean_keys if key not in data]
   if missing_clean_keys:
@@ -253,6 +259,54 @@ def run():
       'Kappa': diagnostic_array(
           'clean_wet_fit_accepted_candidate_count_550_unitless'
       ),
+  }
+  ssa_tolerance = diagnostic_array(
+        'dry_fit_ssa_agreement_tolerance_unitless'
+  )
+  clean_ssa_tolerance = diagnostic_array(
+        'clean_dry_fit_ssa_agreement_tolerance_unitless'
+  )
+  ssa_max_abs_residual = diagnostic_array(
+        'dry_fit_ssa_agreement_max_abs_residual_unitless'
+  )
+  clean_ssa_max_abs_residual = diagnostic_array(
+        'clean_dry_fit_ssa_agreement_max_abs_residual_unitless'
+  )
+  ssa_agreement_passed = (
+        diagnostic_array('dry_fit_ssa_agreement_passed_unitless') == 1
+  )
+  clean_ssa_agreement_passed = (
+        diagnostic_array('clean_dry_fit_ssa_agreement_passed_unitless') == 1
+  )
+  ssa_agreement_candidate_count = diagnostic_array(
+        'dry_fit_ssa_agreement_candidate_count_unitless'
+  )
+  clean_ssa_agreement_candidate_count = diagnostic_array(
+        'clean_dry_fit_ssa_agreement_candidate_count_unitless'
+  )
+  ssa_valid_channel_count = diagnostic_array(
+        'dry_fit_ssa_valid_channel_count_unitless'
+  )
+  clean_ssa_valid_channel_count = diagnostic_array(
+        'clean_dry_fit_ssa_valid_channel_count_unitless'
+  )
+  ssa_fallback_used = (
+        diagnostic_array('dry_fit_ssa_fallback_used_unitless') == 1
+  )
+  clean_ssa_fallback_used = (
+        diagnostic_array('clean_dry_fit_ssa_fallback_used_unitless') == 1
+  )
+  ssa_channel_residuals = {
+        wavelength: diagnostic_array(
+            f'dry_fit_ssa_residual_{wavelength}_unitless'
+        )
+        for wavelength in (450, 550, 700)
+  }
+  clean_ssa_channel_residuals = {
+        wavelength: diagnostic_array(
+            f'clean_dry_fit_ssa_residual_{wavelength}_unitless'
+        )
+        for wavelength in (450, 550, 700)
   }
   at_grid_edge = {
       'RRI': diagnostic_array('dry_fit_best_at_grid_edge_unitless') == 1,
@@ -328,6 +382,15 @@ def run():
       'fit_score', 'clean_fit_score',
       'accepted_candidate_count', 'best_candidate_at_grid_edge',
       'clean_accepted_candidate_count', 'clean_best_candidate_at_grid_edge',
+      'ssa_agreement_tolerance', 'ssa_max_abs_residual',
+      'ssa_agreement_passed', 'ssa_agreement_candidate_count',
+      'ssa_valid_channel_count', 'ssa_fallback_used',
+      'ssa_residual_450', 'ssa_residual_550', 'ssa_residual_700',
+      'clean_ssa_agreement_tolerance', 'clean_ssa_max_abs_residual',
+      'clean_ssa_agreement_passed', 'clean_ssa_agreement_candidate_count',
+      'clean_ssa_valid_channel_count', 'clean_ssa_fallback_used',
+      'clean_ssa_residual_450', 'clean_ssa_residual_550',
+      'clean_ssa_residual_700',
       'clean_dry_sca_550_Mm-1', 'noisy_dry_sca_550_Mm-1',
       'dry_sca_550_fractional_noise', 'clean_dry_abs_532_Mm-1',
       'noisy_dry_abs_532_Mm-1', 'dry_abs_532_fractional_noise',
@@ -369,6 +432,22 @@ def run():
                   accepted_count[parameter][index], at_grid_edge[parameter][index],
                   clean_accepted_count[parameter][index],
                   clean_at_grid_edge[parameter][index],
+                  ssa_tolerance[index], ssa_max_abs_residual[index],
+                  ssa_agreement_passed[index],
+                  ssa_agreement_candidate_count[index],
+                  ssa_valid_channel_count[index], ssa_fallback_used[index],
+                  ssa_channel_residuals[450][index],
+                  ssa_channel_residuals[550][index],
+                  ssa_channel_residuals[700][index],
+                  clean_ssa_tolerance[index],
+                  clean_ssa_max_abs_residual[index],
+                  clean_ssa_agreement_passed[index],
+                  clean_ssa_agreement_candidate_count[index],
+                  clean_ssa_valid_channel_count[index],
+                  clean_ssa_fallback_used[index],
+                  clean_ssa_channel_residuals[450][index],
+                  clean_ssa_channel_residuals[550][index],
+                  clean_ssa_channel_residuals[700][index],
                   clean_sca_550[index], noisy_sca_550[index],
                   relative_noise['dry_sca_550'][index], clean_abs_532[index],
                   noisy_abs_532[index], relative_noise['dry_abs_532'][index],
@@ -421,6 +500,29 @@ def run():
               <= clean_reported[valid_clean_uncertainty]
           )) if np.any(valid_clean_uncertainty) else np.nan,
           float(np.mean(error[valid])) if np.any(valid) else np.nan,
+          float(np.mean(ssa_agreement_passed[
+              group_mask & (ssa_valid_channel_count > 0)
+              & (cri_attempt > 0)
+          ])) if np.any(
+              group_mask & (ssa_valid_channel_count > 0) & (cri_attempt > 0)
+          ) else np.nan,
+          float(np.mean(ssa_fallback_used[
+              group_mask & np.isfinite(noisy_estimate[parameter])
+          ])) if np.any(
+              group_mask & np.isfinite(noisy_estimate[parameter])
+          ) else np.nan,
+          float(np.mean(clean_ssa_agreement_passed[
+              group_mask & (clean_ssa_valid_channel_count > 0)
+              & np.isfinite(clean_score[parameter])
+          ])) if np.any(
+              group_mask & (clean_ssa_valid_channel_count > 0)
+              & np.isfinite(clean_score[parameter])
+          ) else np.nan,
+          float(np.mean(clean_ssa_fallback_used[
+              group_mask & np.isfinite(clean_estimate[parameter])
+          ])) if np.any(
+              group_mask & np.isfinite(clean_estimate[parameter])
+          ) else np.nan,
       ])
 
   for parameter in ('RRI', 'IRI'):
@@ -523,6 +625,10 @@ def run():
           'clean_median_reported_grid_spread_uncertainty',
           'clean_fraction_error_within_reported_grid_spread',
           'noisy_MAE_all_successful_retrievals',
+          'ssa_agreement_pass_fraction',
+          'noisy_ssa_fallback_fraction',
+          'clean_ssa_agreement_pass_fraction',
+          'clean_ssa_fallback_fraction',
       ])
       writer.writerows(summary_rows)
       writer.writerow([])
