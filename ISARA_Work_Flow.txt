@@ -124,7 +124,10 @@ exit()
 
 # 2.3 Synthetic data closure study 
 cd /mnt/b/ISARA_Repo/ISARA_code
-python3 Synthetic_Data_Closure_Study.py
+python3 
+import Synthetic_Data_Closure_Study
+Synthetic_Data_Closure_Study.run()
+
 
 
 ##*) Extra code for removing old files
