@@ -1,0 +1,37 @@
+{
+  "data_root": "B:/ISARA_Repo/ISARA_data_files",
+  "campaign": "PACEPAX",
+  "doi": "10.5067/ASDC/SUBORBITAL/PACE-PAX/Analysis/ISARA_1",
+  "retrieval_subdirectory": "Retrievals/30s",
+  "retrieval_prefix": "30",
+  "time_coverage_resolution": "30s",
+  "output_subdirectory": "AmbientDataFiles/equiprobable_kappa0-criDust",
+  "reference_platform": "cirpas-to",
+  "revision": "7",
+  "update_description": "Config-driven ambient retrieval for all available PACEPAX flights; equiprobable dust coarse-mode assumption.",
+  "flight_dates": [],
+  "coarse_shape_distribution": true,
+  "coarse_lut": "KERNEL_n22k16_181_123",
+  "shape_distribution_file": "equiprobable",
+  "coarse_kappa": 0.0,
+  "coarse_cri_wavelength_dependent": false,
+  "coarse_rri": 1.52,
+  "coarse_iri": 0.0043,
+  "num_scattering_angles": 180,
+  "relative_humidity_variable": "Relative_Humidity",
+  "coarse_probe": {
+    "enabled": true,
+    "instruments": ["CAS"],
+    "upper_size_um": 20.0,
+    "lower_size_um": 2.0
+  },
+  "aps_inlet_correction": {
+    "enabled": true,
+    "parameters": {
+      "base": 0.0,
+      "maximum": 0.9902,
+      "xhalf": 3.107,
+      "rate": -4.8032
+    }
+  }
+}

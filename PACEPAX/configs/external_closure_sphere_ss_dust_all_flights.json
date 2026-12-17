@@ -1,0 +1,20 @@
+{
+  "data_root": "B:/ISARA_Repo/ISARA_data_files",
+  "campaign": "PACEPAX",
+  "output_subdirectory": "ExternalClosure/Sphere-SS-Dust",
+  "primary_aircraft": "ER2",
+  "secondary_aircraft": "CIRPAS-TO",
+  "poi_subdirectory": "FlightData",
+  "spherical_ambient_subdirectory": "AmbientDataFiles/Sphere_kappa0-cri1-33",
+  "nonspherical_ambient_subdirectories": [
+    "AmbientDataFiles/equiprobable_kappa0-criSS",
+    "AmbientDataFiles/equiprobable_kappa0-criDust"
+  ],
+  "rsp_subdirectory": "RSP",
+  "hsrl_subdirectory": "HSRL",
+  "flight_dates": [],
+  "spatial_separation_km": [5],
+  "time_separation_minutes": [6],
+  "aod_agreement_tolerance": 0.04,
+  "show_figures": false
+}

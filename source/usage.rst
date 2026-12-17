@@ -207,6 +207,20 @@ but files with matching names can be replaced on reruns. Figures are saved
 without opening plot windows by default; set ``show_figures`` to ``true`` to
 display them interactively.
 
+PACEPAX all-flight configurations are stored in ``PACEPAX/configs``. Generate
+the four ambient products and run the sea-salt/dust external-closure study with:
+
+.. code-block:: console
+
+   python ISARA_Workflow.py --ambient PACEPAX/configs/ambient_sphere_all_flights.json PACEPAX/configs/ambient_inverse_tophat_seasalt_all_flights.json PACEPAX/configs/ambient_equiprobable_seasalt_all_flights.json PACEPAX/configs/ambient_equiprobable_dust_all_flights.json --external PACEPAX/configs/external_closure_sphere_ss_dust_all_flights.json
+
+After ambient products are generated, the sphere-only external closure can be
+run separately:
+
+.. code-block:: console
+
+   python ISARA_Workflow.py --external PACEPAX/configs/external_closure_sphere_only_all_flights.json
+
 The prompt-based command sequence below is retained for historical reference.
 
 1) Generate ambient data files assuming coarse mode is spherical sea salt:

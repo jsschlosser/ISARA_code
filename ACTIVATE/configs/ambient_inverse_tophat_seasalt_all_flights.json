@@ -6,7 +6,7 @@
   "retrieval_prefix": "-activate-large-smps",
   "output_subdirectory": "AmbientDataFiles/inverse_tophat_kappa0-criSS",
   "reference_platform": "hu25",
-  "revision": "AllFlights",
+  "revision": "7",
   "update_description": "Config-driven ambient retrieval for all available ACTIVATE flights.",
   "flight_dates": [],
   "coarse_shape_distribution": true,

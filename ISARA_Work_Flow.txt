@@ -165,6 +165,16 @@ stored in ACTIVATE/configs, write to the configured AmbientDataFiles and
 ExternalClosure directories, and do not clear existing outputs; matching
 filenames may be replaced on reruns.
 
+PACEPAX all-flight configs are in PACEPAX/configs. Generate the ambient
+products and run the multi-model external closure with:
+
+    python ISARA_Workflow.py --ambient PACEPAX/configs/ambient_sphere_all_flights.json PACEPAX/configs/ambient_inverse_tophat_seasalt_all_flights.json PACEPAX/configs/ambient_equiprobable_seasalt_all_flights.json PACEPAX/configs/ambient_equiprobable_dust_all_flights.json --external PACEPAX/configs/external_closure_sphere_ss_dust_all_flights.json
+
+After ambient products are generated, the sphere-only closure can be run
+separately with:
+
+    python ISARA_Workflow.py --external PACEPAX/configs/external_closure_sphere_only_all_flights.json
+
 The prompt-based command sequences retained below are for historical reference;
 use the launcher and configs for current ambient-product and external-closure
 runs.
