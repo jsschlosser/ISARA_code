@@ -69,13 +69,20 @@ def Run(dNdlnRpg,dAdlnRpg,dVdlnRpg,rri,iri,rho,LUT,shape_dist,wvl,kys,kys_sizes)
 		output_data["amb_M_g.cm-3"][i_mode,:] = M
 		condition = A>0
 		np.divide(3 * V, A, out = output_data["amb_r_eff_um"][i_mode,:], where = condition)
-		val1 = ((rpg[:,None]-output_data["amb_r_eff_um"][i_mode,:])**2)
-		val2 = (output_data["amb_r_eff_um"][i_mode,:]**2)
-		integrand = val1 * np.pi * val2 * dndlnr
-		numerator = np.trapezoid(integrand, x = rpg,axis = 0)
-		denominator = (output_data["amb_r_eff_um"][i_mode,:]**2) * np.trapezoid(np.pi * (output_data["amb_r_eff_um"][i_mode,:]**2) * dndlnr, x=rpg,axis=0)
-		condition = denominator > 0
-		np.squeeze(np.divide(numerator, denominator, out = output_data["amb_v_eff_unitless"][i_mode,:], where = condition)) 
+		r_eff = output_data["amb_r_eff_um"][i_mode,:]
+		radius_weighted_number = dndlnr * rpg[:,None]**2
+		numerator = np.trapezoid(
+			(rpg[:,None] - r_eff)**2 * radius_weighted_number,
+			x=np.log(rpg),
+			axis=0,
+		)
+		denominator = r_eff**2 * np.trapezoid(
+			radius_weighted_number,
+			x=np.log(rpg),
+			axis=0,
+		)
+		condition = np.isfinite(denominator) & (denominator > 0) & np.isfinite(r_eff)
+		np.divide(numerator, denominator, out=output_data["amb_v_eff_unitless"][i_mode,:], where=condition)
 		output_data['amb_RRI_unitless'][i_mode,:,:] = rri[mode]
 		output_data['amb_IRI_unitless'][i_mode,:,:] = iri[mode]
 		iw = 0

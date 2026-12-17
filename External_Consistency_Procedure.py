@@ -520,45 +520,63 @@ def CaseStudy(
     RSP_data["rri_f_unc"] = np.array(RSP_Dictionary["aerosol_real_fine_556_unc"][flightindx])
     modes = np.array(["fine","coarse","total"])
     n_modes = len(modes)
-    RSP_data["reff"] = np.full((L_rsptime,n_modes-1),np.nan)
-    RSP_data["reff_unc"] = np.full((L_rsptime,n_modes-1),np.nan)
-    RSP_data["veff"] = np.full((L_rsptime,n_modes-1),np.nan)
-    RSP_data["veff_unc"] = np.full((L_rsptime,n_modes-1),np.nan)
-    RSP_data["N"] = np.full((L_rsptime,n_modes),np.nan)
-    RSP_data["N_unc"] = np.full((L_rsptime,n_modes),np.nan)
-    RSP_data["crs"] = np.full((L_rsptime,n_modes-1,n_wvl),np.nan)
-    RSP_data["crs_unc"] = np.full((L_rsptime,n_modes-1,n_wvl),np.nan)
-    RSP_data["aod"] = np.full((L_rsptime,n_modes,n_wvl),np.nan)
-    RSP_data["aod_unc"] = np.full((L_rsptime,n_modes,n_wvl),np.nan)
-    RSP_data["ssa"] = np.full((L_rsptime,n_modes,n_wvl),np.nan)
-    RSP_data["ssa_unc"] = np.full((L_rsptime,n_modes,n_wvl),np.nan)              
-    RSP_data["ext"] = np.full((L_rsptime,n_modes,n_wvl),np.nan)
+    rsp_modes = np.array(["fine","coarse","dust","total"])
+    n_rsp_modes = len(rsp_modes)
+    n_rsp_components = n_rsp_modes - 1
+    rsp_mode_index = {mode: index for index, mode in enumerate(rsp_modes)}
+    RSP_data["reff"] = np.full((L_rsptime,n_rsp_components),np.nan)
+    RSP_data["reff_unc"] = np.full((L_rsptime,n_rsp_components),np.nan)
+    RSP_data["veff"] = np.full((L_rsptime,n_rsp_components),np.nan)
+    RSP_data["veff_unc"] = np.full((L_rsptime,n_rsp_components),np.nan)
+    RSP_data["N"] = np.full((L_rsptime,n_rsp_modes),np.nan)
+    RSP_data["N_unc"] = np.full((L_rsptime,n_rsp_modes),np.nan)
+    RSP_data["crs"] = np.full((L_rsptime,n_rsp_components,n_wvl),np.nan)
+    RSP_data["crs_unc"] = np.full((L_rsptime,n_rsp_components,n_wvl),np.nan)
+    RSP_data["aod"] = np.full((L_rsptime,n_rsp_modes,n_wvl),np.nan)
+    RSP_data["aod_unc"] = np.full((L_rsptime,n_rsp_modes,n_wvl),np.nan)
+    RSP_data["ssa"] = np.full((L_rsptime,n_rsp_modes,n_wvl),np.nan)
+    RSP_data["ssa_unc"] = np.full((L_rsptime,n_rsp_modes,n_wvl),np.nan)
+    RSP_data["ext"] = np.full((L_rsptime,n_rsp_modes,n_wvl),np.nan)
     RSP_wvls = np.array(RSP_Dictionary[f"aerosol_optical_depth_wavelengths"])
     rspwvl_id_map = {}
     for iwvl in range(n_wvl):
         rspwvl_id_map[iwvl] = np.where((RSP_wvls==HSRL_wvl[iwvl]))
-    for im in range(n_modes-1):
-        RSP_data["reff"][:,im] = np.array(RSP_Dictionary[f"aerosol_reff_{modes[im]}"][flightindx])
-        RSP_data["veff"][:,im] = np.array(RSP_Dictionary[f"aerosol_veff_{modes[im]}"][flightindx])
-        RSP_data["reff_unc"][:,im] = np.array(RSP_Dictionary[f"aerosol_reff_{modes[im]}_unc"][flightindx])
-        RSP_data["veff_unc"][:,im] = np.array(RSP_Dictionary[f"aerosol_veff_{modes[im]}_unc"][flightindx])
-        RSP_data["N"][:,im] = np.array(RSP_Dictionary[f"aerosol_number_concentration_{modes[im]}"][flightindx])
-        RSP_data["N_unc"][:,im] = np.array(RSP_Dictionary[f"aerosol_number_concentration_{modes[im]}_unc"][flightindx])
+    for im in range(n_rsp_components):
+        mode = rsp_modes[im]
+        RSP_data["reff"][:,im] = np.array(RSP_Dictionary[f"aerosol_reff_{mode}"][flightindx])
+        RSP_data["veff"][:,im] = np.array(RSP_Dictionary[f"aerosol_veff_{mode}"][flightindx])
+        RSP_data["reff_unc"][:,im] = np.array(RSP_Dictionary[f"aerosol_reff_{mode}_unc"][flightindx])
+        RSP_data["veff_unc"][:,im] = np.array(RSP_Dictionary[f"aerosol_veff_{mode}_unc"][flightindx])
+        RSP_data["N"][:,im] = np.array(RSP_Dictionary[f"aerosol_number_concentration_{mode}"][flightindx])
+        RSP_data["N_unc"][:,im] = np.array(RSP_Dictionary[f"aerosol_number_concentration_{mode}_unc"][flightindx])
         for iwvl in range(n_wvl):
-            RSP_data["aod"][:,im,iwvl] = np.array(RSP_Dictionary[f"aerosol_optical_depth_{modes[im]}"])[rspwvl_id_map[iwvl],flightindx]
-            RSP_data["aod_unc"][:,im,iwvl] = np.array(RSP_Dictionary[f"aerosol_optical_depth_{modes[im]}_unc"])[rspwvl_id_map[iwvl],flightindx]
-            RSP_data["ssa"][:,im,iwvl] = np.array(RSP_Dictionary[f"aerosol_ssa_{modes[im]}"])[rspwvl_id_map[iwvl],flightindx]
-            if im ==0:
-                RSP_data["ssa_unc"][:,im,iwvl] = np.array(RSP_Dictionary[f"aerosol_ssa_{modes[im]}_unc"])[rspwvl_id_map[iwvl],flightindx]
-            RSP_data["ext"][:,im,iwvl] = np.array(RSP_Dictionary[f"aerosol_extinction_coefficient_{modes[im]}"])[rspwvl_id_map[iwvl],flightindx]
-            RSP_data["crs"][:,im,iwvl] = np.array(RSP_Dictionary[f"aerosol_cross_section_{modes[im]}"])[rspwvl_id_map[iwvl],flightindx]*pow(10,8) 
-            RSP_data["crs_unc"][:,im,iwvl] = np.array(RSP_Dictionary[f"aerosol_cross_section_{modes[im]}_unc"])[rspwvl_id_map[iwvl],flightindx]*pow(10,8) 
+            RSP_data["aod"][:,im,iwvl] = np.array(RSP_Dictionary[f"aerosol_optical_depth_{mode}"])[rspwvl_id_map[iwvl],flightindx]
+            RSP_data["aod_unc"][:,im,iwvl] = np.array(RSP_Dictionary[f"aerosol_optical_depth_{mode}_unc"])[rspwvl_id_map[iwvl],flightindx]
+            RSP_data["ssa"][:,im,iwvl] = np.array(RSP_Dictionary[f"aerosol_ssa_{mode}"])[rspwvl_id_map[iwvl],flightindx]
+            ssa_unc_key = f"aerosol_ssa_{mode}_unc"
+            if ssa_unc_key in RSP_Dictionary:
+                RSP_data["ssa_unc"][:,im,iwvl] = np.array(RSP_Dictionary[ssa_unc_key])[rspwvl_id_map[iwvl],flightindx]
+            RSP_data["ext"][:,im,iwvl] = np.array(RSP_Dictionary[f"aerosol_extinction_coefficient_{mode}"])[rspwvl_id_map[iwvl],flightindx]
+            RSP_data["crs"][:,im,iwvl] = np.array(RSP_Dictionary[f"aerosol_cross_section_{mode}"])[rspwvl_id_map[iwvl],flightindx]*pow(10,8)
+            RSP_data["crs_unc"][:,im,iwvl] = np.array(RSP_Dictionary[f"aerosol_cross_section_{mode}_unc"])[rspwvl_id_map[iwvl],flightindx]*pow(10,8)
 
-    RSP_data["N"][:,-1] = np.nansum(RSP_data["N"][:,0:-2],axis=1)
-    RSP_data["N_unc"][:,-1] = np.sqrt(np.nansum(RSP_data["N_unc"][:,0:-2]**2,axis=1))
-    RSP_data["ext"][:,-1,:] = np.nansum(RSP_data["ext"][:,0:-2,:],axis=1)
-    RSP_data["ssa"][:,-1,:] = (RSP_data["ext"][:,0,:]*RSP_data["ssa"][:,0,:]+RSP_data["ext"][:,1,:]*RSP_data["ssa"][:,1,:])/RSP_data["ext"][:,-1,:] 
-    RSP_data["ssa_unc"][:,-1,:] = np.sqrt(np.nansum(RSP_data["ssa_unc"][:,0:-2]**2,axis=1))
+    RSP_data["N"][:,-1] = np.nansum(RSP_data["N"][:,:n_rsp_components],axis=1)
+    RSP_data["N_unc"][:,-1] = np.sqrt(np.nansum(RSP_data["N_unc"][:,:n_rsp_components]**2,axis=1))
+    RSP_data["ext"][:,-1,:] = np.nansum(RSP_data["ext"][:,:n_rsp_components,:],axis=1)
+    RSP_data["aod"][:,-1,:] = np.nansum(RSP_data["aod"][:,:n_rsp_components,:],axis=1)
+    RSP_data["aod_unc"][:,-1,:] = np.sqrt(np.nansum(RSP_data["aod_unc"][:,:n_rsp_components,:]**2,axis=1))
+    valid_ssa_ext = np.where(
+        np.isfinite(RSP_data["ssa"][:,:n_rsp_components,:])
+        & np.isfinite(RSP_data["ext"][:,:n_rsp_components,:]),
+        RSP_data["ext"][:,:n_rsp_components,:],
+        np.nan,
+    )
+    RSP_data["ssa"][:,-1,:] = np.divide(
+        np.nansum(valid_ssa_ext * RSP_data["ssa"][:,:n_rsp_components,:],axis=1),
+        np.nansum(valid_ssa_ext,axis=1),
+        out=np.full((L_rsptime,n_wvl),np.nan),
+        where=np.nansum(valid_ssa_ext,axis=1) > 0,
+    )
 
 
     LegID = LegID_dictionary['LegIndex_flag'].astype(int)  # retrieve the legIDs for this flight
@@ -768,20 +786,20 @@ def CaseStudy(
     RSP_col_data["frmttime"] = np.full((L_ID2,3),"NaT").astype("datetime64[s]") 
     RSP_col_data["lat"] = np.full((L_ID2,2),np.nan)
     RSP_col_data["lon"] = np.full((L_ID2,2),np.nan)
-    RSP_col_data["aod"] = np.full((L_ID2,n_modes,n_wvl,2),np.nan)
+    RSP_col_data["aod"] = np.full((L_ID2,n_rsp_modes,n_wvl,2),np.nan)
     RSP_col_data["rri_f"] = np.full((L_ID2,2),np.nan)
     RSP_col_data["iri_f"] = np.full((L_ID2,2),np.nan)
-    RSP_col_data["reff"] = np.full((L_ID2,n_modes-1,2),np.nan)
-    RSP_col_data["veff"] = np.full((L_ID2,n_modes-1,2),np.nan)
-    RSP_col_data["ssa"] = np.full((L_ID2,n_modes,n_wvl,2),np.nan)
-    RSP_col_data["crs"] = np.full((L_ID2,n_modes-1,n_wvl,2),np.nan)
-    RSP_col_data["aod_unc"] = np.full((L_ID2,n_modes,n_wvl,2),np.nan)
+    RSP_col_data["reff"] = np.full((L_ID2,n_rsp_components,2),np.nan)
+    RSP_col_data["veff"] = np.full((L_ID2,n_rsp_components,2),np.nan)
+    RSP_col_data["ssa"] = np.full((L_ID2,n_rsp_modes,n_wvl,2),np.nan)
+    RSP_col_data["crs"] = np.full((L_ID2,n_rsp_components,n_wvl,2),np.nan)
+    RSP_col_data["aod_unc"] = np.full((L_ID2,n_rsp_modes,n_wvl,2),np.nan)
     RSP_col_data["iri_f_unc"] = np.full((L_ID2,2),np.nan)
     RSP_col_data["rri_f_unc"] = np.full((L_ID2,2),np.nan)
-    RSP_col_data["reff_unc"] = np.full((L_ID2,n_modes-1,2),np.nan)
-    RSP_col_data["veff_unc"] = np.full((L_ID2,n_modes-1,2),np.nan)
-    RSP_col_data["crs_unc"] = np.full((L_ID2,n_modes-1,n_wvl,2),np.nan)
-    RSP_col_data["ssa_unc"] = np.full((L_ID2,n_modes,n_wvl,2),np.nan)
+    RSP_col_data["reff_unc"] = np.full((L_ID2,n_rsp_components,2),np.nan)
+    RSP_col_data["veff_unc"] = np.full((L_ID2,n_rsp_components,2),np.nan)
+    RSP_col_data["crs_unc"] = np.full((L_ID2,n_rsp_components,n_wvl,2),np.nan)
+    RSP_col_data["ssa_unc"] = np.full((L_ID2,n_rsp_modes,n_wvl,2),np.nan)
     
     ytks = np.arange(0,6,1)
     ytklbls_int = ["%i"%ix for ix in ytks]
@@ -1613,14 +1631,35 @@ def CaseStudy(
                 ax0[1,2].errorbar(Alt_Binned_IS_data["iri"][:,0,1,0], altgrid/1000, xerr=Alt_Binned_IS_data["iri"][:,0,1,0]*0.2, linestyle='none', elinewidth=lw, ecolor='b', capsize=3)     #          
                 ax0[1,2].plot(Alt_Binned_IS_data["iri"][:,0,1,0], altgrid/1000, 'ok', markeredgewidth=1.5, markersize=7.5, markeredgecolor='k')
                 ax0[1,2].add_artist(fig0_atg)
-                ax0[1,3].axvspan(rsp_dat["ssa"][0,1]-rsp_dat["ssa_unc"][0,1], rsp_dat["ssa"][0,1]+rsp_dat["ssa_unc"][0,1], alpha=0.3, color='g')
-                ax0[1,3].vlines(rsp_dat["ssa"][0,1],0,10, colors='g', linestyles='dashed',linewidth=lw)  
-                ax0[1,3].axvspan(rsp_dat["ssa"][-1,1]-rsp_dat["ssa_unc"][-1,1], rsp_dat["ssa"][-1,1]+rsp_dat["ssa_unc"][-1,1], alpha=0.3, color='xkcd:fuchsia')
-                ax0[1,3].vlines(rsp_dat["ssa"][-1,1],0,10, colors='xkcd:fuchsia', linestyles='solid',linewidth=lw)                
+                rsp_ssa_styles = [
+                    (0, "RSP fine", "g", "dashed"),
+                    (2, "RSP dust", "xkcd:orange", "dashdot"),
+                    (1, "RSP sea salt/coarse", "xkcd:blue", "dotted"),
+                    (3, "RSP total", "xkcd:fuchsia", "solid"),
+                ]
+                for rsp_im, label, color, linestyle in rsp_ssa_styles:
+                    ssa_value = rsp_dat["ssa"][rsp_im,1]
+                    ssa_uncertainty = rsp_dat["ssa_unc"][rsp_im,1]
+                    if np.isfinite(ssa_value):
+                        if np.isfinite(ssa_uncertainty) and ssa_uncertainty >= 0:
+                            ax0[1,3].axvspan(
+                                ssa_value-ssa_uncertainty,
+                                ssa_value+ssa_uncertainty,
+                                alpha=0.2,
+                                color=color,
+                            )
+                        ax0[1,3].axvline(
+                            ssa_value,
+                            color=color,
+                            linestyle=linestyle,
+                            linewidth=lw,
+                            label=label,
+                        )
                 ax0[1,3].errorbar(Alt_Binned_IS_data["ssa"][:,-1,1,0], altgrid/1000, xerr=Alt_Binned_IS_data["ssa"][:,-1,1,1], linestyle='none', elinewidth=lw, ecolor='k', capsize=3)     #
                 ax0[1,3].plot(Alt_Binned_IS_data["ssa"][:,-1,1,0], altgrid/1000, 'ok', markeredgewidth=1.5, markersize=7.5, markeredgecolor='k')
                 ax0[1,3].errorbar(Alt_Binned_IS_data["ssa"][:,0,1,0], altgrid/1000, xerr=Alt_Binned_IS_data["ssa"][:,0,1,1], linestyle='none', elinewidth=lw, ecolor='g', capsize=3)     #
                 ax0[1,3].plot(Alt_Binned_IS_data["ssa"][:,0,1,0], altgrid/1000, 'dg', markeredgewidth=1.5, markersize=7.5, markeredgecolor='k')
+                ax0[1,3].legend(fontsize=8, loc='best')
                 ax0[1,3].add_artist(fig0_ath)
                 ax0[2,0].axvspan(rsp_dat["reff"][0]-rsp_dat["reff_unc"][0], rsp_dat["reff"][0]+rsp_dat["reff_unc"][0], alpha=0.3, color='xkcd:fuchsia')
                 ax0[2,0].vlines(rsp_dat["reff"][0],0,10, colors='xkcd:fuchsia', linestyles='dashed',linewidth=lw)           
@@ -1897,22 +1936,29 @@ def CaseStudy(
             output_dictionary['data']['column'][f'{aid_key}_count']  = np.squeeze(aid_cnt) 
             iaid += 1
         for i_mode in range(n_modes):
+            rsp_im = rsp_mode_index[modes[i_mode]]
             if i_mode<n_modes-1:
                 output_dictionary['data']['column'][f'Collocated_{modes[i_mode]}_reff_IS_um'] = np.squeeze(IS_col_data["reff"][:,i_mode,0])
                 output_dictionary['sigma']['column'][f'Collocated_{modes[i_mode]}_reff_IS_um'] = np.squeeze(IS_col_data["reff"][:,i_mode,1])
-                output_dictionary['data']['column'][f'Collocated_{modes[i_mode]}_reff_RSP_um'] = np.squeeze(RSP_col_data["reff"][:,i_mode,0])
-                output_dictionary['sigma']['column'][f'Collocated_{modes[i_mode]}_reff_RSP_um'] = np.squeeze(RSP_col_data["reff_unc"][:,i_mode,0])
+                output_dictionary['data']['column'][f'Collocated_{modes[i_mode]}_reff_RSP_um'] = np.squeeze(RSP_col_data["reff"][:,rsp_im,0])
+                output_dictionary['sigma']['column'][f'Collocated_{modes[i_mode]}_reff_RSP_um'] = np.squeeze(RSP_col_data["reff_unc"][:,rsp_im,0])
                 output_dictionary['data']['column'][f'Collocated_{modes[i_mode]}_veff_IS'] = np.squeeze(IS_col_data["veff"][:,i_mode,0])
                 output_dictionary['sigma']['column'][f'Collocated_{modes[i_mode]}_veff_IS'] = np.squeeze(IS_col_data["veff"][:,i_mode,1])
-                output_dictionary['data']['column'][f'Collocated_{modes[i_mode]}_veff_RSP'] = np.squeeze(RSP_col_data["veff"][:,i_mode,0])
-                output_dictionary['sigma']['column'][f'Collocated_{modes[i_mode]}_veff_RSP'] = np.squeeze(RSP_col_data["veff_unc"][:,i_mode,0])
+                output_dictionary['data']['column'][f'Collocated_{modes[i_mode]}_veff_RSP'] = np.squeeze(RSP_col_data["veff"][:,rsp_im,0])
+                output_dictionary['sigma']['column'][f'Collocated_{modes[i_mode]}_veff_RSP'] = np.squeeze(RSP_col_data["veff_unc"][:,rsp_im,0])
             for iwvl in range(n_wvl):
                 if iwvl<n_wvl-1:
-                    output_dictionary['data']['column'][f'{modes[i_mode]}_AOT_{HSRL_wvl[iwvl]}_RSP'] = np.squeeze(RSP_col_data["aod"][:,i_mode,iwvl,0])
+                    output_dictionary['data']['column'][f'{modes[i_mode]}_AOT_{HSRL_wvl[iwvl]}_RSP'] = np.squeeze(RSP_col_data["aod"][:,rsp_im,iwvl,0])
                 output_dictionary['data']['column'][f'Collocated_{modes[i_mode]}_ssa_{HSRL_wvl[iwvl]}_IS'] = np.squeeze(IS_col_data["ssa"][:,i_mode,iwvl,0])
                 output_dictionary['sigma']['column'][f'Collocated_{modes[i_mode]}_ssa_{HSRL_wvl[iwvl]}_IS'] = np.squeeze(IS_col_data["ssa"][:,i_mode,iwvl,1])
-                output_dictionary['data']['column'][f'Collocated_{modes[i_mode]}_ssa_{HSRL_wvl[iwvl]}_RSP'] = np.squeeze(RSP_col_data["ssa"][:,i_mode,iwvl,0])
-                output_dictionary['sigma']['column'][f'Collocated_{modes[i_mode]}_ssa_{HSRL_wvl[iwvl]}_RSP'] = np.squeeze(RSP_col_data["ssa_unc"][:,i_mode,iwvl,0])
+                output_dictionary['data']['column'][f'Collocated_{modes[i_mode]}_ssa_{HSRL_wvl[iwvl]}_RSP'] = np.squeeze(RSP_col_data["ssa"][:,rsp_im,iwvl,0])
+                output_dictionary['sigma']['column'][f'Collocated_{modes[i_mode]}_ssa_{HSRL_wvl[iwvl]}_RSP'] = np.squeeze(RSP_col_data["ssa_unc"][:,rsp_im,iwvl,0])
+        for rsp_im, rsp_mode in enumerate(rsp_modes):
+            if rsp_mode in modes:
+                continue
+            for iwvl in range(n_wvl):
+                output_dictionary['data']['column'][f'Collocated_{rsp_mode}_ssa_{HSRL_wvl[iwvl]}_RSP'] = np.squeeze(RSP_col_data["ssa"][:,rsp_im,iwvl,0])
+                output_dictionary['sigma']['column'][f'Collocated_{rsp_mode}_ssa_{HSRL_wvl[iwvl]}_RSP'] = np.squeeze(RSP_col_data["ssa_unc"][:,rsp_im,iwvl,0])
         for iwvl in range(n_wvl-1):       
             output_dictionary['data']['column'][f'{modes[-1]}_AOT_{HSRL_wvl[iwvl]}_HSRL'] = np.squeeze(HSRL_col_data["aod"][:,iwvl,0])    
             output_dictionary['sigma']['column'][f'{modes[-1]}_AOT_{HSRL_wvl[iwvl]}_HSRL'] = np.squeeze(HSRL_col_data["aod"][:,iwvl,1])
