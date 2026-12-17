@@ -4,8 +4,8 @@ import LUT
 initialize_spheres = LUT.initialize_spheres
 initialize_spheroids  = LUT.initialize_spheroids 
 import Load_Size_Dists
-import nc_write
-ncwrite = nc_write.cf19
+import nc_Write
+ncwrite = nc_Write.cf19
 import Stats_Code
 import sizedistmerge as sdm
 import itertools
