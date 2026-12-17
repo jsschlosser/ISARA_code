@@ -1,0 +1,11 @@
+{
+  "data_root": "B:/ISARA_Repo/ISARA_data_files",
+  "campaign": "ACTIVATE",
+  "resolution": "-activate-large-smps",
+  "reference_platform": "hu25",
+  "scattering_wavelengths": [450, 550, 700],
+  "absorption_wavelengths": [470, 532, 660],
+  "rh_variable": "RHw_DLH_DISKIN_",
+  "inlet_flag_variable": "InletFlag_LARGE_ZIEMBA",
+  "altitude_variable": "gpsALT_m_THORNHILL"
+}

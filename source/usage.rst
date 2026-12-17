@@ -45,6 +45,27 @@ Environmental Setup
 Internal Closure
 ----------------
 
+Current configuration-driven execution
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+From the repository root, run all real retrieval and synthetic closure steps
+in dependency order using the campaign-specific JSON configurations:
+
+.. code-block:: console
+
+   python ISARA_Workflow.py --real-retrieval ACTIVATE/configs/step_1_1_real_retrieval.json --collation ACTIVATE/configs/step_1_2_retrieval_collation.json --internal-closure ACTIVATE/configs/step_1_3_internal_closure.json --synthetic-creation ACTIVATE/configs/step_2_1_synthetic_creation.json --synthetic-retrieval ACTIVATE/configs/step_2_2_synthetic_retrieval.json --synthetic-closure ACTIVATE/configs/step_2_3_synthetic_closure.json
+
+Replace ``ACTIVATE`` with ``PACEPAX`` to run the corresponding PACEPAX
+configurations. Each stage may also be run separately by passing only its
+option. Steps 1.1–1.3 create the retrieved data and fitted size distributions
+required by synthetic step 2.1; steps 2.1–2.3 generate, retrieve, and analyze
+the synthetic data. PACEPAX has no synthetic sample count in the historical
+workflow, so its supplied synthetic configuration uses 10,000 samples.
+Each step removes only its previous generated outputs before running; required
+inputs, unrelated files, and subdirectories are preserved.
+
+The prompt-based sequences below are retained as a historical reference.
+
 The internal, synthetic and external closure 1-to-1 comparison plots show a
 fitted linear relationship with a shaded pointwise 95% confidence interval
 for the fitted mean. The dashed diagonal remains the exact 1-to-1 reference;
@@ -111,8 +132,8 @@ variation in the x values are available.
 
 	.. code-block:: python
 		
-		import internal_closure_study
-		internal_closure_study.Run()
+		import Internal_Closure_Study
+		Internal_Closure_Study.Run()
 		450, 550, 700
 		470, 532, 660
 		ACTIVATE
@@ -180,7 +201,7 @@ Synthetic Closure
 	.. code-block:: python
 		
 		import Synthetic_Data_Closure_Study
-		Synthetic_Data_Closure_Study.Run()
+		Synthetic_Data_Closure_Study.run()
 		exit()
 
 External Closure
@@ -208,10 +229,14 @@ retrieval prefix, and every available period-of-interest date. Set
 ``flight_dates`` to a list of ``YYYYMMDD`` strings to limit a run; an empty list
 means all available flights. Ambient outputs use the configured
 ``AmbientDataFiles/<product>`` directories, and external-closure outputs use
-``ExternalClosure/Sphere_kappa0-cri1-33``. Output directories are not cleared,
-but files with matching names can be replaced on reruns. Figures are saved
+``ExternalClosure/Sphere_kappa0-cri1-33``. Before execution, each stage removes
+previous generated files matching that stage's output patterns; source inputs,
+unrelated files, and subdirectories are preserved. For a date-filtered ambient
+run, cleanup is limited to output files for those dates. Figures are saved
 without opening plot windows by default; set ``show_figures`` to ``true`` to
-display them interactively.
+display them interactively. Each matched profile also produces a top-down
+longitude/latitude figure showing the mean in-situ profile location and the
+HSRL-2 and RSP profile locations, with great-circle distances labeled in km.
 
 PACEPAX all-flight configurations are stored in ``PACEPAX/configs``. Generate
 the four ambient products and run the sea-salt/dust external-closure study with:

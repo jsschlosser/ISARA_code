@@ -18,9 +18,13 @@ from mpl_toolkits.basemap import Basemap
 from mpl_toolkits import mplot3d
 from mpl_toolkits.mplot3d import Axes3D
 from pylab import rcParams#   
-def run():
+from pathlib import Path
+from workflow_config import load_config, remove_generated_files
+
+
+def run(config_path=None):
   """
-  Performs consistency analyses on synthetically generated dataset generated with ACTIVATE data.   
+  Performs consistency analyses on a configured campaign's synthetic dataset.
   
   :Authors: Joseph Schlosser
   :Revised: 4 Aug 2026
@@ -69,7 +73,6 @@ def run():
 
   fs = 14
   lw = 1.5
-  wvl=[0.450,0.550,0.700,0.470,0.532,0.660]#  
 
   Bin = dict()
   Lst = ["RRI","IRI","Kappa","fRH"]
@@ -108,10 +111,48 @@ def run():
    'mathtext.it': 'Times New Roman:italic',
    'mathtext.bf': 'Times New Roman:bold'})  
 
-  output_filename_suffix = f"../ISARA_data_files/ACTIVATE/SyntheticRetrievals/activate_Synthetic_retrievals"
-  output_filename = f'{output_filename_suffix}.npy'
+  config = load_config(
+      config_path,
+      [
+          "campaign",
+          "synthetic_retrieval_filename",
+          "synthetic_retrieval_subdirectory",
+          "internal_stats_filename",
+      ],
+      "synthetic-closure study",
+  ) if config_path else None
+  data_root = config["_data_root"] if config else Path("../ISARA_data_files")
+  campaign = config["campaign"] if config else "ACTIVATE"
+  instrument_label = {
+      "ACTIVATE": "FIMS&LAS",
+      "PACEPAX": "UHSAS&APS",
+  }.get(campaign.upper(), "size_distribution")
+  synthetic_retrieval_dir = data_root / campaign / (
+      config["synthetic_retrieval_subdirectory"] if config else "SyntheticRetrievals"
+  )
+  synthetic_retrieval_dir.mkdir(parents=True, exist_ok=True)
+  retrieval_filename = (
+      config["synthetic_retrieval_filename"]
+      if config
+      else "activate_Synthetic_retrievals.npy"
+  )
+  output_filename = synthetic_retrieval_dir / retrieval_filename
   print(output_filename)
-  OP_Dictionary = np.load("./%s"%output_filename,allow_pickle='TRUE')
+  OP_Dictionary = np.load(output_filename, allow_pickle=True)
+  internal_stats_path = (
+      data_root / campaign / config["internal_stats_filename"]
+      if config
+      else data_root / campaign / "InternalConsistency" / "activate-mrg-activate-large-smps_hu25_DataRetrievals_SD_stats.csv"
+  )
+  if not internal_stats_path.is_file():
+      raise FileNotFoundError(
+          f"Internal size-distribution statistics file does not exist: {internal_stats_path}"
+      )
+  remove_generated_files(
+      synthetic_retrieval_dir,
+      prefixes=("Synthetic_DataRetrievals_", f"Synthetic_{instrument_label}_dry"),
+      exclude_names=(retrieval_filename,),
+  )
   CRI_flag = grabvalues(OP_Dictionary,'attempt_flag_CRI')[0]
   Npt00 = np.nansum(CRI_flag == 0)
   print(f'Number of points without enough data: {Npt00}')
@@ -131,6 +172,17 @@ def run():
 
   dry_wvl = OP_Dictionary.item().get('dry_wavelengths')  
   wet_wvl = OP_Dictionary.item().get('wet_wavelengths') 
+  scattering_wavelengths = [int(value) for value in dry_wvl["sca"]]
+  absorption_wavelengths = [int(value) for value in dry_wvl["abs"]]
+  if len(scattering_wavelengths) != 3 or len(absorption_wavelengths) != 3:
+      raise ValueError("Synthetic closure currently requires three dry scattering and absorption channels.")
+  wet_wavelengths = [int(value) for value in wet_wvl["sca"]]
+  if len(wet_wavelengths) != 1:
+      raise ValueError("Synthetic closure currently requires one humidified scattering channel.")
+  wet_wavelength = wet_wavelengths[0]
+  primary_sca_wavelength = scattering_wavelengths[1]
+  primary_abs_wavelength = absorption_wavelengths[1]
+  wvl = [value / 1000 for value in scattering_wavelengths + absorption_wavelengths]
   IRI = grabvalues(OP_Dictionary,'dry_IRI')[0]
   RRI = grabvalues(OP_Dictionary,'dry_RRI')[0]
   kappa = grabvalues(OP_Dictionary,'kappa')[0]  
@@ -151,11 +203,11 @@ def run():
   x0 = dict()
   x0[0] = Sc
   x0[1] = Abs   
-  Sc_wet = grabvalues(OP_Dictionary,"wet_meas_sca_coef_550")[0]
-  SSA_wet = Sc_wet/grabvalues(OP_Dictionary,"wet_meas_ext_coef_550")[0]
+  Sc_wet = grabvalues(OP_Dictionary,f"wet_meas_sca_coef_{wet_wavelength}")[0]
+  SSA_wet = Sc_wet/grabvalues(OP_Dictionary,f"wet_meas_ext_coef_{wet_wavelength}")[0]
   fRH = grabvalues(OP_Dictionary,'meas_fRH')[0]
-  Cal_Sc_wet = grabvalues(OP_Dictionary,"wet_cal_sca_coef_550")[0]
-  Cal_SSA_wet = grabvalues(OP_Dictionary,"wet_cal_ext_coef_550")[0]
+  Cal_Sc_wet = grabvalues(OP_Dictionary,f"wet_cal_sca_coef_{wet_wavelength}")[0]
+  Cal_SSA_wet = grabvalues(OP_Dictionary,f"wet_cal_ext_coef_{wet_wavelength}")[0]
   Cal_fRH = grabvalues(OP_Dictionary,'cal_fRH')[0]  
   x1 = dict()
   x1[0] = Sc_wet
@@ -178,7 +230,7 @@ def run():
   rows = ["mode0_N","mode0_GM","mode0_GSD","mode1_N","mode1_GM","mode1_GSD"]
   str_data = np.char.mod("%10.6f", stats_fitparams)
   str_data= np.column_stack((rows,str_data.T))
-  output_filename = f"../ISARA_data_files/ACTIVATE/SyntheticRetrievals/Synthetic_DataRetrievals_SD_Fit_stats.csv"
+  output_filename = synthetic_retrieval_dir / "Synthetic_DataRetrievals_SD_Fit_stats.csv"
   with open(output_filename, 'w') as f:
        np.savetxt(f, str_data, delimiter=', ', fmt='%s', header=colnames)   
 
@@ -186,9 +238,9 @@ def run():
   data = OP_Dictionary.item()
   required_clean_keys = (
       'clean_dry_IRI_unitless',
-      'clean_kappa-550_unitless',
-      'wet_uncert_kappa_550_unitless',
-      'wet_fit_accepted_candidate_count_550_unitless',
+      f'clean_kappa-{wet_wavelength}_unitless',
+      f'wet_uncert_kappa_{wet_wavelength}_unitless',
+      f'wet_fit_accepted_candidate_count_{wet_wavelength}_unitless',
       'clean_dry_fit_ssa_agreement_tolerance_unitless',
       'clean_dry_fit_ssa_agreement_max_abs_residual_unitless',
       'clean_dry_fit_ssa_agreement_passed_unitless',
@@ -215,39 +267,39 @@ def run():
   noisy_estimate = {
       'RRI': diagnostic_array('dry_RRI_unitless'),
       'IRI': diagnostic_array('dry_IRI_unitless'),
-      'Kappa': diagnostic_array('kappa-550_unitless'),
+      'Kappa': diagnostic_array(f'kappa-{wet_wavelength}_unitless'),
   }
   clean_estimate = {
       'RRI': diagnostic_array('clean_dry_RRI_unitless'),
       'IRI': diagnostic_array('clean_dry_IRI_unitless'),
-      'Kappa': diagnostic_array('clean_kappa-550_unitless'),
+      'Kappa': diagnostic_array(f'clean_kappa-{wet_wavelength}_unitless'),
   }
   uncertainty = {
       'RRI': diagnostic_array('dry_uncert_RRI_unitless'),
       'IRI': diagnostic_array('dry_uncert_IRI_unitless'),
-      'Kappa': diagnostic_array('wet_uncert_kappa_550_unitless'),
+      'Kappa': diagnostic_array(f'wet_uncert_kappa_{wet_wavelength}_unitless'),
   }
   clean_uncertainty = {
       'RRI': diagnostic_array('clean_dry_uncert_RRI_unitless'),
       'IRI': diagnostic_array('clean_dry_uncert_IRI_unitless'),
-      'Kappa': diagnostic_array('clean_wet_uncert_kappa_550_unitless'),
+      'Kappa': diagnostic_array(f'clean_wet_uncert_kappa_{wet_wavelength}_unitless'),
   }
   score = {
       'RRI': diagnostic_array('dry_fit_score_unitless'),
       'IRI': diagnostic_array('dry_fit_score_unitless'),
-      'Kappa': diagnostic_array('wet_fit_score_550_unitless'),
+      'Kappa': diagnostic_array(f'wet_fit_score_{wet_wavelength}_unitless'),
   }
   accepted_count = {
       'RRI': diagnostic_array('dry_fit_accepted_candidate_count_unitless'),
       'IRI': diagnostic_array('dry_fit_accepted_candidate_count_unitless'),
       'Kappa': diagnostic_array(
-          'wet_fit_accepted_candidate_count_550_unitless'
+          f'wet_fit_accepted_candidate_count_{wet_wavelength}_unitless'
       ),
   }
   clean_score = {
       'RRI': diagnostic_array('clean_dry_fit_score_unitless'),
       'IRI': diagnostic_array('clean_dry_fit_score_unitless'),
-      'Kappa': diagnostic_array('clean_wet_fit_score_550_unitless'),
+      'Kappa': diagnostic_array(f'clean_wet_fit_score_{wet_wavelength}_unitless'),
   }
   clean_accepted_count = {
       'RRI': diagnostic_array(
@@ -257,7 +309,7 @@ def run():
           'clean_dry_fit_accepted_candidate_count_unitless'
       ),
       'Kappa': diagnostic_array(
-          'clean_wet_fit_accepted_candidate_count_550_unitless'
+          f'clean_wet_fit_accepted_candidate_count_{wet_wavelength}_unitless'
       ),
   }
   ssa_tolerance = diagnostic_array(
@@ -300,19 +352,19 @@ def run():
         wavelength: diagnostic_array(
             f'dry_fit_ssa_residual_{wavelength}_unitless'
         )
-        for wavelength in (450, 550, 700)
+        for wavelength in scattering_wavelengths
   }
   clean_ssa_channel_residuals = {
         wavelength: diagnostic_array(
             f'clean_dry_fit_ssa_residual_{wavelength}_unitless'
         )
-        for wavelength in (450, 550, 700)
+        for wavelength in scattering_wavelengths
   }
   at_grid_edge = {
       'RRI': diagnostic_array('dry_fit_best_at_grid_edge_unitless') == 1,
       'IRI': diagnostic_array('dry_fit_best_at_grid_edge_unitless') == 1,
       'Kappa': diagnostic_array(
-          'wet_fit_best_at_grid_edge_550_unitless'
+          f'wet_fit_best_at_grid_edge_{wet_wavelength}_unitless'
       ) == 1,
   }
   clean_at_grid_edge = {
@@ -323,18 +375,18 @@ def run():
           'clean_dry_fit_best_at_grid_edge_unitless'
       ) == 1,
       'Kappa': diagnostic_array(
-          'clean_wet_fit_best_at_grid_edge_550_unitless'
+          f'clean_wet_fit_best_at_grid_edge_{wet_wavelength}_unitless'
       ) == 1,
   }
   cri_attempt = diagnostic_array('attempt_flag_CRI_unitless')
   kappa_attempt = diagnostic_array('attempt_flag_kappa_unitless')
 
-  clean_sca_550 = diagnostic_array('dry_sca_coef_550')
-  clean_abs_532 = diagnostic_array('dry_abs_coef_532')
-  clean_wet_sca_550 = diagnostic_array('wet_sca_coef_550')
-  noisy_sca_550 = diagnostic_array('noisy_dry_sca_coef_550')
-  noisy_abs_532 = diagnostic_array('noisy_dry_abs_coef_532')
-  noisy_wet_sca_550 = diagnostic_array('noisy_wet_sca_coef_550')
+  clean_sca_primary = diagnostic_array(f'dry_sca_coef_{primary_sca_wavelength}')
+  clean_abs_primary = diagnostic_array(f'dry_abs_coef_{primary_abs_wavelength}')
+  clean_wet_sca_primary = diagnostic_array(f'wet_sca_coef_{wet_wavelength}')
+  noisy_sca_primary = diagnostic_array(f'noisy_dry_sca_coef_{primary_sca_wavelength}')
+  noisy_abs_primary = diagnostic_array(f'noisy_dry_abs_coef_{primary_abs_wavelength}')
+  noisy_wet_sca_primary = diagnostic_array(f'noisy_wet_sca_coef_{wet_wavelength}')
 
   def absolute_fractional_change(noisy, clean):
       result = np.full(clean.shape, np.nan, dtype=float)
@@ -345,23 +397,23 @@ def run():
       return result
 
   relative_noise = {
-      'dry_sca_550': absolute_fractional_change(
-          noisy_sca_550, clean_sca_550
+      'dry_sca_primary': absolute_fractional_change(
+          noisy_sca_primary, clean_sca_primary
       ),
-      'dry_abs_532': absolute_fractional_change(
-          noisy_abs_532, clean_abs_532
+      'dry_abs_primary': absolute_fractional_change(
+          noisy_abs_primary, clean_abs_primary
       ),
-      'wet_sca_550': absolute_fractional_change(
-          noisy_wet_sca_550, clean_wet_sca_550
+      'wet_sca_primary': absolute_fractional_change(
+          noisy_wet_sca_primary, clean_wet_sca_primary
       ),
   }
   all_optical_relative_noise = list(relative_noise.values())
-  for wavelength in (450, 700):
+  for wavelength in (scattering_wavelengths[0], scattering_wavelengths[2]):
       all_optical_relative_noise.append(absolute_fractional_change(
           diagnostic_array(f'noisy_dry_sca_coef_{wavelength}'),
           diagnostic_array(f'dry_sca_coef_{wavelength}'),
       ))
-  for wavelength in (470, 660):
+  for wavelength in (absorption_wavelengths[0], absorption_wavelengths[2]):
       all_optical_relative_noise.append(absolute_fractional_change(
           diagnostic_array(f'noisy_dry_abs_coef_{wavelength}'),
           diagnostic_array(f'dry_abs_coef_{wavelength}'),
@@ -369,8 +421,7 @@ def run():
   max_relative_noise = np.fmax.reduce(all_optical_relative_noise)
 
   diagnostics_path = (
-      '../ISARA_data_files/ACTIVATE/SyntheticRetrievals/'
-      'Synthetic_DataRetrievals_Retrieval_Diagnostics.csv'
+      synthetic_retrieval_dir / "Synthetic_DataRetrievals_Retrieval_Diagnostics.csv"
   )
   diagnostic_columns = [
       'sample_index', 'parameter', 'truth', 'noisy_retrieval',
@@ -385,17 +436,20 @@ def run():
       'ssa_agreement_tolerance', 'ssa_max_abs_residual',
       'ssa_agreement_passed', 'ssa_agreement_candidate_count',
       'ssa_valid_channel_count', 'ssa_fallback_used',
-      'ssa_residual_450', 'ssa_residual_550', 'ssa_residual_700',
+      *[f'ssa_residual_{wavelength}' for wavelength in scattering_wavelengths],
       'clean_ssa_agreement_tolerance', 'clean_ssa_max_abs_residual',
       'clean_ssa_agreement_passed', 'clean_ssa_agreement_candidate_count',
       'clean_ssa_valid_channel_count', 'clean_ssa_fallback_used',
-      'clean_ssa_residual_450', 'clean_ssa_residual_550',
-      'clean_ssa_residual_700',
-      'clean_dry_sca_550_Mm-1', 'noisy_dry_sca_550_Mm-1',
-      'dry_sca_550_fractional_noise', 'clean_dry_abs_532_Mm-1',
-      'noisy_dry_abs_532_Mm-1', 'dry_abs_532_fractional_noise',
-      'clean_wet_sca_550_Mm-1', 'noisy_wet_sca_550_Mm-1',
-      'wet_sca_550_fractional_noise', 'maximum_optical_fractional_noise',
+      *[f'clean_ssa_residual_{wavelength}' for wavelength in scattering_wavelengths],
+      f'clean_dry_sca_{primary_sca_wavelength}_Mm-1',
+      f'noisy_dry_sca_{primary_sca_wavelength}_Mm-1',
+      f'dry_sca_{primary_sca_wavelength}_fractional_noise',
+      f'clean_dry_abs_{primary_abs_wavelength}_Mm-1',
+      f'noisy_dry_abs_{primary_abs_wavelength}_Mm-1',
+      f'dry_abs_{primary_abs_wavelength}_fractional_noise',
+      f'clean_wet_sca_{wet_wavelength}_Mm-1',
+      f'noisy_wet_sca_{wet_wavelength}_Mm-1',
+      f'wet_sca_{wet_wavelength}_fractional_noise', 'maximum_optical_fractional_noise',
       'cri_attempt_flag', 'kappa_attempt_flag',
   ]
   absolute_error = {
@@ -436,23 +490,19 @@ def run():
                   ssa_agreement_passed[index],
                   ssa_agreement_candidate_count[index],
                   ssa_valid_channel_count[index], ssa_fallback_used[index],
-                  ssa_channel_residuals[450][index],
-                  ssa_channel_residuals[550][index],
-                  ssa_channel_residuals[700][index],
+                  *[ssa_channel_residuals[wavelength][index] for wavelength in scattering_wavelengths],
                   clean_ssa_tolerance[index],
                   clean_ssa_max_abs_residual[index],
                   clean_ssa_agreement_passed[index],
                   clean_ssa_agreement_candidate_count[index],
                   clean_ssa_valid_channel_count[index],
                   clean_ssa_fallback_used[index],
-                  clean_ssa_channel_residuals[450][index],
-                  clean_ssa_channel_residuals[550][index],
-                  clean_ssa_channel_residuals[700][index],
-                  clean_sca_550[index], noisy_sca_550[index],
-                  relative_noise['dry_sca_550'][index], clean_abs_532[index],
-                  noisy_abs_532[index], relative_noise['dry_abs_532'][index],
-                  clean_wet_sca_550[index], noisy_wet_sca_550[index],
-                  relative_noise['wet_sca_550'][index],
+                  *[clean_ssa_channel_residuals[wavelength][index] for wavelength in scattering_wavelengths],
+                  clean_sca_primary[index], noisy_sca_primary[index],
+                  relative_noise['dry_sca_primary'][index], clean_abs_primary[index],
+                  noisy_abs_primary[index], relative_noise['dry_abs_primary'][index],
+                  clean_wet_sca_primary[index], noisy_wet_sca_primary[index],
+                  relative_noise['wet_sca_primary'][index],
                   max_relative_noise[index], cri_attempt[index],
                   kappa_attempt[index],
               ])
@@ -488,7 +538,7 @@ def run():
           if np.any(valid_score) else np.nan,
           float(np.median(accepted_count[parameter][valid_score]))
           if np.any(valid_score) else np.nan,
-          float(np.median(clean_sca_550[group_mask]))
+          float(np.median(clean_sca_primary[group_mask]))
           if np.any(group_mask) else np.nan,
           float(np.median(max_relative_noise[group_mask]))
           if np.any(np.isfinite(max_relative_noise[group_mask])) else np.nan,
@@ -533,12 +583,12 @@ def run():
       len(truth['Kappa']), dtype=bool
   ))
 
-  iri_success = (cri_attempt == 2) & np.isfinite(clean_sca_550)
+  iri_success = (cri_attempt == 2) & np.isfinite(clean_sca_primary)
   iri_signal_edges = np.quantile(
-      clean_sca_550[iri_success], [0, 0.25, 0.5, 0.75, 1]
+      clean_sca_primary[iri_success], [0, 0.25, 0.5, 0.75, 1]
   )
   iri_signal_group = np.digitize(
-      clean_sca_550, iri_signal_edges[1:-1], right=True
+      clean_sca_primary, iri_signal_edges[1:-1], right=True
   )
   for quartile in range(4):
       summarize_group(
@@ -575,19 +625,19 @@ def run():
           )
 
   optical_measurements = [
-      noisy_sca_550, noisy_abs_532, noisy_wet_sca_550,
-      diagnostic_array('noisy_dry_sca_coef_450'),
-      diagnostic_array('noisy_dry_sca_coef_700'),
-      diagnostic_array('noisy_dry_abs_coef_470'),
-      diagnostic_array('noisy_dry_abs_coef_660'),
+      noisy_sca_primary, noisy_abs_primary, noisy_wet_sca_primary,
+      diagnostic_array(f'noisy_dry_sca_coef_{scattering_wavelengths[0]}'),
+      diagnostic_array(f'noisy_dry_sca_coef_{scattering_wavelengths[2]}'),
+      diagnostic_array(f'noisy_dry_abs_coef_{absorption_wavelengths[0]}'),
+      diagnostic_array(f'noisy_dry_abs_coef_{absorption_wavelengths[2]}'),
   ]
   any_negative_optical = np.any(
       np.vstack(optical_measurements) < 0, axis=0
   )
   negative_dry_scattering = (
-      (noisy_sca_550 < 0)
-      | (diagnostic_array('noisy_dry_sca_coef_450') < 0)
-      | (diagnostic_array('noisy_dry_sca_coef_700') < 0)
+      (noisy_sca_primary < 0)
+      | (diagnostic_array(f'noisy_dry_sca_coef_{scattering_wavelengths[0]}') < 0)
+      | (diagnostic_array(f'noisy_dry_sca_coef_{scattering_wavelengths[2]}') < 0)
   )
   failure_rows = []
   for group_name, group_mask in (
@@ -607,10 +657,7 @@ def run():
           if n_group else np.nan,
       ])
 
-  summary_path = (
-      '../ISARA_data_files/ACTIVATE/SyntheticRetrievals/'
-      'Synthetic_DataRetrievals_Retrieval_Diagnostics_Summary.csv'
-  )
+  summary_path = synthetic_retrieval_dir / "Synthetic_DataRetrievals_Retrieval_Diagnostics_Summary.csv"
   with open(summary_path, 'w', newline='') as summary_file:
       writer = csv.writer(summary_file)
       writer.writerow([
@@ -620,7 +667,8 @@ def run():
           'median_reported_grid_spread_uncertainty',
           'fraction_error_within_reported_grid_spread',
           'grid_edge_fraction', 'median_fit_score',
-          'median_accepted_candidate_count', 'median_clean_dry_sca_550_Mm-1',
+          'median_accepted_candidate_count',
+          f'median_clean_dry_sca_{primary_sca_wavelength}_Mm-1',
           'median_maximum_optical_fractional_noise', 'paired_retrieval_count',
           'clean_median_reported_grid_spread_uncertainty',
           'clean_fraction_error_within_reported_grid_spread',
@@ -721,11 +769,7 @@ def run():
   axes[1, 1].set_ylabel('Fraction of CRI attempts that failed')
   axes[1, 1].set_title('Negative noisy measurements and retrieval failure')
   figure.tight_layout()
-  figure.savefig(
-      '../ISARA_data_files/ACTIVATE/SyntheticRetrievals/'
-      'Synthetic_DataRetrievals_Retrieval_Diagnostics.png',
-      dpi=300,
-  )
+  figure.savefig(synthetic_retrieval_dir / "Synthetic_DataRetrievals_Retrieval_Diagnostics.png", dpi=300)
   plt.close(figure)
 
   IRI_m = np.squeeze(grabvalues(OP_Dictionary,'synthetic_IRI')[0]).reshape(1,-1)
@@ -746,7 +790,7 @@ def run():
   
 
   i0 = 1  # index used to skip header row
-  G = open('../ISARA_data_files/ACTIVATE/InternalConsistency/activate-mrg-activate-large-smps_hu25_DataRetrievals_SD_stats.csv', 'r')  # open .csv
+  G = open(internal_stats_path, 'r')
   g = G.read().splitlines()  # read .csv
   hdrs = g[0].split(',')  # define headers
   sdfm = np.empty((len(g) - 1, len(hdrs))) # create empty array to be filled iteratively
@@ -856,7 +900,7 @@ def run():
   #cbar.ax.get_yaxis().set_ticks([])
   #for j, lab in enumerate(['0','$1$','$10$','$20$','$40$','$50$','$60$','$70$','$80$','$90$','$>100$']):
   cbar.set_label('count',labelpad=-10)        
-  plt.savefig(f"../ISARA_data_files/ACTIVATE/SyntheticRetrievals/Synthetic_DataRetrievals_1to1_dry", dpi=300)
+  plt.savefig(synthetic_retrieval_dir / "Synthetic_DataRetrievals_1to1_dry", dpi=300)
   plt.close() # # 
 
   bounds = bds2[0,:]
@@ -872,7 +916,7 @@ def run():
   #fig,ax2=plt.subplots(1, 1) # create figure and subplot
   FIGLBLS = ["(a)","(b)","(c)"]
   ttl = "SSA"
-  ws = [450,550,700]
+  ws = scattering_wavelengths
   xymin = 0.6  
   xymax = 1.00
    #xymax = 150
@@ -924,7 +968,7 @@ def run():
   cbar.outline.set_linewidth(1.5)
   cbar.ax.tick_params(length=8, width=lw, which="major")
   cbar.set_label('count',labelpad=-10)
-  plt.savefig(f"../ISARA_data_files/ACTIVATE/SyntheticRetrievals/Synthetic_DataRetrievals_1to1_SSA", dpi=300) 
+  plt.savefig(synthetic_retrieval_dir / "Synthetic_DataRetrievals_1to1_SSA", dpi=300)
 
   dattype = ["%i","%0.1f"]
   xymin = np.array([0,1])   
@@ -994,7 +1038,7 @@ def run():
   cbar.outline.set_linewidth(1.5)
   cbar.ax.tick_params(length=8, width=2, which="major")
   cbar.set_label('count',labelpad=-10)
-  plt.savefig(f"../ISARA_data_files/ACTIVATE/SyntheticRetrievals/Synthetic_DataRetrievals_1to1_amb", dpi=300)        
+  plt.savefig(synthetic_retrieval_dir / "Synthetic_DataRetrievals_1to1_amb", dpi=300)
   plt.close() # 
 
   bounds = bds2[0,:]
@@ -1059,7 +1103,7 @@ def run():
   cbar.outline.set_linewidth(1.5)
   cbar.ax.tick_params(length=8, width=lw, which="major")
   cbar.set_label('count',labelpad=-10)
-  plt.savefig(f"../ISARA_data_files/ACTIVATE/SyntheticRetrievals/Synthetic_DataRetrievals_1to1_KappaIRI", dpi=300)        
+  plt.savefig(synthetic_retrieval_dir / "Synthetic_DataRetrievals_1to1_KappaIRI", dpi=300)
   plt.close() # #
   for i2 in [0,1,2,3]:
     x = x2[i2,:]
@@ -1068,7 +1112,7 @@ def run():
     idx = np.where((np.logical_not(np.isnan(y)))&(np.logical_not(np.isnan(x))))[0]
     x = x[idx]
     y = y[idx]
-    stats_dict[i0,:] = np.hstack((550,Stats_Code.Comparison(x,y,prctile),Npt10,Npt11+Npt12,Npt12))
+    stats_dict[i0,:] = np.hstack((wet_wavelength,Stats_Code.Comparison(x,y,prctile),Npt10,Npt11+Npt12,Npt12))
     i0 += 1 
 
   cols = ['param','Dry_Scattering', 'Dry_Scattering', 'Dry_Scattering', 'Dry_Absorption', 
@@ -1080,7 +1124,7 @@ def run():
                           'MoranI_zrand','MoranI_prand','count','not_enough_measurements','total_attempts','successful_retrievals'))
   str_data = np.char.mod("%10.6f", stats_dict.T)
   str_data= np.column_stack((rows,str_data))
-  output_filename = f"../ISARA_data_files/ACTIVATE/SyntheticRetrievals/Synthetic_DataRetrievals_1to1_stats.csv" 
+  output_filename = synthetic_retrieval_dir / "Synthetic_DataRetrievals_1to1_stats.csv"
 
   with open(output_filename, 'w') as f:
      np.savetxt(f, str_data, delimiter=', ', fmt='%s', header=colnames)  #  
@@ -1150,14 +1194,14 @@ def run():
 
   #display and save figure using the *.ict data filename 
   plt.subplots_adjust(left=0.21, bottom=0.10, right=0.95, top=0.95)
-  plt.savefig(f"../ISARA_data_files/ACTIVATE/SyntheticRetrievals/Synthetic_FIMS&LAS_dry", dpi=300)        
+  plt.savefig(synthetic_retrieval_dir / f"Synthetic_{instrument_label}_dry", dpi=300)
   plt.close() # #
   cols = ["Dp","0","10","25","50","75","90","100","mean","stdev","count"]
   colnames = ','.join(e for e in cols)
   rows = ["%i"%(x[ix]) for ix in range(0,len(x))]
   str_data = np.char.mod("%10.6f", stats_sd.T)
   str_data= np.column_stack((rows,str_data))
-  output_filename = f"../ISARA_data_files/ACTIVATE/SyntheticRetrievals/Synthetic_DataRetrievals_FIMS&LAS_SD_stats.csv"
+  output_filename = synthetic_retrieval_dir / f"Synthetic_DataRetrievals_{instrument_label}_SD_stats.csv"
   with open(output_filename, 'w') as f:
      np.savetxt(f, str_data, delimiter=', ', fmt='%s', header=colnames)  #  
 
@@ -1307,7 +1351,7 @@ def run():
   cbar.set_label('count',labelpad=-10)
   #display and save figure using the *.ict data filename 
   plt.subplots_adjust(left=0.18, bottom=0.11, right=0.75, top=0.95)
-  plt.savefig(f"../ISARA_data_files/ACTIVATE/SyntheticRetrievals/Synthetic_DataRetrievals_heatmapplot_dry", dpi=300)        
+  plt.savefig(synthetic_retrieval_dir / "Synthetic_DataRetrievals_heatmapplot_dry", dpi=300)
   plt.close() #   
   
 
@@ -1339,13 +1383,13 @@ def run():
    ax2[i2].add_artist(at)
   plt.subplots_adjust(bottom=0.1, right=0.75, top=0.9)  #
   plt.tight_layout()
-  plt.savefig(f"../ISARA_data_files/ACTIVATE/SyntheticRetrievals/Synthetic_DataRetrievals_histograms", dpi=300)        
+  plt.savefig(synthetic_retrieval_dir / "Synthetic_DataRetrievals_histograms", dpi=300)
   plt.close() ##
   cols = ["param","0","50","68","95","100","mn","xstdev","confint-","confint+","npt"]
   colnames = ','.join(e for e in cols)  
   rows = Lst
   str_data = np.char.mod("%10.6f", stats_y2.T)
   str_data= np.column_stack((rows,str_data))
-  output_filename = f"../ISARA_data_files/ACTIVATE/SyntheticRetrievals/Synthetic_DataRetrievals_Kappa_CRI_stats.csv"
+  output_filename = synthetic_retrieval_dir / "Synthetic_DataRetrievals_Kappa_CRI_stats.csv"
   with open(output_filename, 'w') as f:
        np.savetxt(f, str_data, delimiter=', ', fmt='%s', header=colnames)  

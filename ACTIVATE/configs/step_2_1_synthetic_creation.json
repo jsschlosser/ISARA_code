@@ -1,0 +1,16 @@
+{
+  "data_root": "B:/ISARA_Repo/ISARA_data_files",
+  "campaign": "ACTIVATE",
+  "dataset_length": 10000,
+  "dry_channels": [
+    {"sca_nm": 450, "abs_nm": 470, "color": "Blue"},
+    {"sca_nm": 550, "abs_nm": 532, "color": "Green"},
+    {"sca_nm": 700, "abs_nm": 660, "color": "Red"}
+  ],
+  "wet_channels": [
+    {"sca_nm": 550, "color": "Green"}
+  ],
+  "resolution": "-activate-large-smps",
+  "reference_platform": "hu25",
+  "lut_filename": "AerosolLUT_1000_100_0.355_650bins_2325CRI_ln2rKr_Twomey.dat"
+}

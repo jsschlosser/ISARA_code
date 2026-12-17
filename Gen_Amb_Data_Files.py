@@ -16,7 +16,7 @@ from datetime import datetime
 from pathlib import Path
 import h5py
 import numpy as np
-from workflow_config import filter_filenames_by_date, load_config
+from workflow_config import filter_filenames_by_date, load_config, remove_generated_files
 
 def Run(config_path=None):
     """
@@ -321,6 +321,13 @@ def Run(config_path=None):
           LUT_f = f
           LUT_output_variables_fine[0] = LUT_output_variables_coarse[LUT_file_num]
         LUT_file_num += 1   
+
+    remove_generated_files(
+        output_dir,
+        prefixes=(f"{output_filename_suffix}_Analysis_",),
+        suffixes=(".nc",),
+        include_tokens=config.get("flight_dates") or None,
+    )
 
     for f in insitu_Filename:
       print(f)

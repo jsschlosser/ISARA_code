@@ -1,4 +1,4 @@
-"""Shared configuration loading for the ambient and external-closure workflows."""
+"""Shared configuration loading and path handling for ISARA workflows."""
 
 import json
 import os
@@ -66,3 +66,59 @@ def filter_filenames_by_date(filenames, dates):
         return list(filenames)
     date_strings = tuple(str(date) for date in dates)
     return [name for name in filenames if any(date in name for date in date_strings)]
+
+
+def remove_generated_files(
+    directory,
+    prefixes=(),
+    suffixes=None,
+    include_tokens=None,
+    exact_names=(),
+    exclude_names=(),
+    exclude_suffixes=(),
+):
+    """Remove matching direct-child output files without touching inputs or subdirectories."""
+    directory = Path(directory)
+    if directory.is_symlink():
+        raise ValueError(f"Refusing to clean a symlinked output directory: {directory}")
+    if not directory.exists():
+        return []
+    if not directory.is_dir():
+        raise NotADirectoryError(f"Output path is not a directory: {directory}")
+
+    prefixes = (prefixes,) if isinstance(prefixes, str) else tuple(prefixes)
+    suffixes = None if suffixes is None else tuple(suffixes)
+    include_tokens = None if include_tokens is None else tuple(map(str, include_tokens))
+    exact_names = set(exact_names)
+    exclude_names = set(exclude_names)
+    exclude_suffixes = tuple(exclude_suffixes)
+    if not prefixes and not exact_names:
+        raise ValueError("At least one output filename or prefix is required for cleanup.")
+    if any(not prefix for prefix in prefixes):
+        raise ValueError("Output filename prefixes must not be empty.")
+    removed = []
+
+    for path in directory.iterdir():
+        if not path.is_file() or path.is_symlink():
+            continue
+        if path.name in exclude_names or path.name.endswith(exclude_suffixes):
+            continue
+        is_exact_match = path.name in exact_names
+        if not is_exact_match and prefixes and not path.name.startswith(prefixes):
+            continue
+        if not is_exact_match and not prefixes:
+            continue
+        if not is_exact_match and suffixes is not None and path.suffix.lower() not in suffixes:
+            continue
+        if (
+            not is_exact_match
+            and include_tokens
+            and not any(token in path.name for token in include_tokens)
+        ):
+            continue
+        path.unlink()
+        removed.append(path)
+
+    if removed:
+        print(f"Removed {len(removed)} previous output file(s) from {directory}")
+    return removed

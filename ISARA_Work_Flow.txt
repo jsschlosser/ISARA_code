@@ -146,6 +146,24 @@ Synthetic_Data_Closure_Study.run()
 
 ### 3 External Closure ###
 
+Real retrieval and synthetic-closure steps are also configuration-driven.
+Run steps in dependency order; the configurations are provided separately for
+ACTIVATE and PACEPAX under each campaign's `configs` directory. From
+`ISARA_code`, run the complete ACTIVATE internal and synthetic workflow with:
+
+    python ISARA_Workflow.py --real-retrieval ACTIVATE/configs/step_1_1_real_retrieval.json --collation ACTIVATE/configs/step_1_2_retrieval_collation.json --internal-closure ACTIVATE/configs/step_1_3_internal_closure.json --synthetic-creation ACTIVATE/configs/step_2_1_synthetic_creation.json --synthetic-retrieval ACTIVATE/configs/step_2_2_synthetic_retrieval.json --synthetic-closure ACTIVATE/configs/step_2_3_synthetic_closure.json
+
+For PACEPAX:
+
+    python ISARA_Workflow.py --real-retrieval PACEPAX/configs/step_1_1_real_retrieval.json --collation PACEPAX/configs/step_1_2_retrieval_collation.json --internal-closure PACEPAX/configs/step_1_3_internal_closure.json --synthetic-creation PACEPAX/configs/step_2_1_synthetic_creation.json --synthetic-retrieval PACEPAX/configs/step_2_2_synthetic_retrieval.json --synthetic-closure PACEPAX/configs/step_2_3_synthetic_closure.json
+
+Each stage can also be run alone by passing only its corresponding option.
+Steps 1.1–1.3 produce the real retrievals and fitted size distributions needed
+by synthetic step 2.1. Steps 2.1–2.3 then generate the synthetic data, retrieve
+its optical properties, and write closure diagnostics and plots. The historical
+workflow provides no PACEPAX synthetic sample count; its supplied config uses
+10,000 samples and the PACEPAX wavelengths and retrieval settings.
+
 Ambient-product generation and external-closure analysis are now run from JSON
 configuration files instead of the interactive prompt sequences shown in the
 historical examples below. From the ISARA_code repository, run:
@@ -162,8 +180,13 @@ retrieval files and available periods of interest; specify YYYYMMDD values to
 limit a run. data_root is the campaign-data root; campaign subdirectories are
 relative to the campaign directory unless absolute. The supplied configs are
 stored in ACTIVATE/configs, write to the configured AmbientDataFiles and
-ExternalClosure directories, and do not clear existing outputs; matching
-filenames may be replaced on reruns.
+ExternalClosure directories. Before each workflow stage starts, it removes
+previous generated files matching that stage's output patterns from its output location;
+input files, unrelated outputs, and subdirectories are preserved. Ambient
+cleanup respects configured flight-date filters.
+External closure also saves a top-down profile-location figure for each match,
+using the mean in-situ latitude/longitude and labeling great-circle distances
+to the HSRL-2 and RSP profiles in kilometers.
 
 PACEPAX all-flight configs are in PACEPAX/configs. Generate the ambient
 products and run the multi-model external closure with:

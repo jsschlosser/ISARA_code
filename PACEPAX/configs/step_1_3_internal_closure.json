@@ -1,0 +1,11 @@
+{
+  "data_root": "B:/ISARA_Repo/ISARA_data_files",
+  "campaign": "PACEPAX",
+  "resolution": "30",
+  "reference_platform": "cirpas-to",
+  "scattering_wavelengths": [450, 550, 700],
+  "absorption_wavelengths": [465, 520, 640],
+  "rh_variable": "Relative_Humidity_Ambient_BUCHOLTZ",
+  "inlet_flag_variable": "InletFlag_LARGE_ZIEMBA_unitless",
+  "altitude_variable": "GPS_Altitude_BUCHOLTZ"
+}

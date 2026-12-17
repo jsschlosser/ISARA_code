@@ -1,0 +1,27 @@
+{
+  "data_root": "B:/ISARA_Repo/ISARA_data_files",
+  "campaign": "ACTIVATE",
+  "size_modes": [
+    {
+      "instrument": "SMPS",
+      "upper_size_nm": 100,
+      "lower_size_nm": 0
+    },
+    {
+      "instrument": "LAS",
+      "upper_size_nm": 10000,
+      "lower_size_nm": 100
+    }
+  ],
+  "dry_channels": [
+    {"sca_nm": 450, "abs_nm": 470, "color": "Blue"},
+    {"sca_nm": 550, "abs_nm": 532, "color": "Green"},
+    {"sca_nm": 700, "abs_nm": 660, "color": "Red"}
+  ],
+  "wet_channels": [
+    {"sca_nm": 550, "color": "Green"}
+  ],
+  "validation_channels": [],
+  "insitu_subdirectory": "InsituData",
+  "lut_filename": "AerosolLUT_1000_100_0.355_650bins_2325CRI_ln2rKr_Twomey.dat"
+}

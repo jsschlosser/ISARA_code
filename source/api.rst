@@ -101,9 +101,10 @@ Merge_Insitu_Data
 .. automodule:: Merge_Insitu_Data 
    :members:  
 
-Collect_netCDF
+collect_netcdf
 --------------
-.. automodule:: Collect_netCDF 
+
+.. automodule:: collect_netcdf
    :members:  
 
 External_Closure_Study

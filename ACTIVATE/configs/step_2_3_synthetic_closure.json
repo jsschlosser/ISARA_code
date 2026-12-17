@@ -1,0 +1,7 @@
+{
+  "data_root": "B:/ISARA_Repo/ISARA_data_files",
+  "campaign": "ACTIVATE",
+  "synthetic_retrieval_filename": "activate_Synthetic_retrievals.npy",
+  "synthetic_retrieval_subdirectory": "SyntheticRetrievals",
+  "internal_stats_filename": "InternalConsistency/activate-mrg-activate-large-smps_hu25_DataRetrievals_SD_stats.csv"
+}

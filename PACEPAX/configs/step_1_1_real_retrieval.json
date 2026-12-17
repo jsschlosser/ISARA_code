@@ -1,0 +1,29 @@
+{
+  "data_root": "B:/ISARA_Repo/ISARA_data_files",
+  "campaign": "PACEPAX",
+  "size_modes": [
+    {
+      "instrument": "UHSAS",
+      "upper_size_nm": 1100,
+      "lower_size_nm": 0
+    },
+    {
+      "instrument": "APS",
+      "upper_size_nm": 10000,
+      "lower_size_nm": 1100
+    }
+  ],
+  "dry_channels": [
+    {"sca_nm": 450, "abs_nm": 465, "color": "Blue"},
+    {"sca_nm": 550, "abs_nm": 520, "color": "Green"},
+    {"sca_nm": 700, "abs_nm": 640, "color": "Red"}
+  ],
+  "wet_channels": [
+    {"sca_nm": 550, "color": "Green"}
+  ],
+  "validation_channels": [
+    {"wavelength_nm": 530, "color": "Green"}
+  ],
+  "insitu_subdirectory": "InsituData",
+  "lut_filename": "AerosolLUT_1000_100_0.355_650bins_2325CRI_ln2rKr_Twomey.dat"
+}

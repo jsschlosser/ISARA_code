@@ -8,9 +8,11 @@ import sizedistmerge as sdm
 import numpy as np
 import os
 import sys
+from pathlib import Path
+from workflow_config import load_config, remove_generated_files
 import SD_Fit_Figs
 
-def Run():
+def Run(config_path=None):
     """
     Given a set of user inputs, creates a set of synthetic data for testing the sensitivity of ISARA CRI and kappa retrievals.   
     
@@ -45,30 +47,52 @@ def Run():
         precision = expected_er[1]/2
         noisy_measurement = noiseless_value*np.random.uniform(1-accuracy, 1+accuracy)+np.random.uniform(-precision, precision)#np.random.normal(i5,accuracy*i5)+np.random.normal(0, precision)#sythetic_measurement[icount]*a#
         return (noisy_measurement)
-    dataset_length = int(input('Enter the number of synthetic data points to generate: '))
-    DN = input("Enter the reference campaign name (e.g., ACTIVATE): ") 
-    numwvl = int(input("Enter number of dry spectral channels measured (e.g., 3): "))
+    config = load_config(
+        config_path,
+        [
+            "campaign",
+            "dataset_length",
+            "dry_channels",
+            "wet_channels",
+            "resolution",
+            "reference_platform",
+            "lut_filename",
+        ],
+        "synthetic-data creation",
+    ) if config_path else None
+    data_root = config["_data_root"] if config else Path("../ISARA_data_files")
+    dataset_length = int(config["dataset_length"]) if config else int(input('Enter the number of synthetic data points to generate: '))
+    DN = config["campaign"] if config else input("Enter the reference campaign name (e.g., ACTIVATE): ")
+    dry_channels = config["dry_channels"] if config else None
+    numwvl = len(dry_channels) if config else int(input("Enter number of dry spectral channels measured (e.g., 3): "))
     dry_wvl = {}
     dry_wvl["sca"] = np.full(numwvl,0).astype(int)
     dry_wvl["abs"] = np.full(numwvl,0).astype(int)
     dry_channel_color = np.full(numwvl,np.nan).astype(str) 
     for iwvl in range(numwvl):
-        dry_wvl["sca"][iwvl] = input(f"Enter scattering wavelength associated with channel {iwvl+1} in nm (e.g., 450): ")
-        dry_wvl["abs"][iwvl] = input(f"Enter absorption wavelength associated with channel {iwvl+1} in nm (e.g., 465): ")
-        dry_channel_color[iwvl] = input(f"Enter the wavelength color to represent channel {iwvl+1} (e.g., Blue, Green, or Red): ")
-    numwvl = int(input("Enter number of humidified spectral channels measured (e.g., 1): "))
+        channel = dry_channels[iwvl] if config else None
+        dry_wvl["sca"][iwvl] = int(channel["sca_nm"]) if config else input(f"Enter scattering wavelength associated with channel {iwvl+1} in nm (e.g., 450): ")
+        dry_wvl["abs"][iwvl] = int(channel["abs_nm"]) if config else input(f"Enter absorption wavelength associated with channel {iwvl+1} in nm (e.g., 465): ")
+        dry_channel_color[iwvl] = channel["color"] if config else input(f"Enter the wavelength color to represent channel {iwvl+1} (e.g., Blue, Green, or Red): ")
+    wet_channels = config["wet_channels"] if config else None
+    numwvl = len(wet_channels) if config else int(input("Enter number of humidified spectral channels measured (e.g., 1): "))
     wet_wvl = {}
     wet_wvl["sca"] = np.full(numwvl,0).astype(int)
     wet_channel_color = np.full(numwvl,np.nan).astype(str) 
     for iwvl in range(numwvl):
-        wet_wvl["sca"][iwvl]= input(f"Enter scattering wavelength associated with channel {iwvl+1} in nm (e.g., 450): ")
-        wet_channel_color[iwvl] = input(f"Enter the wavelength color to represent channel {iwvl+1} (e.g., Blue, Green, or Red): ")
+        channel = wet_channels[iwvl] if config else None
+        wet_wvl["sca"][iwvl] = int(channel["sca_nm"]) if config else input(f"Enter scattering wavelength associated with channel {iwvl+1} in nm (e.g., 450): ")
+        wet_channel_color[iwvl] = channel["color"] if config else input(f"Enter the wavelength color to represent channel {iwvl+1} (e.g., Blue, Green, or Red): ")
     camp_name_lower = DN.lower()
-    resolution = input("Enter the temporal resolution of interest in seconds (e.g., 30): ") 
-    reference_platform = input("Enter the platform of interest (e.g., cirpas-to or MARINA-TOWER): ")
-    LUT_output_variables = initialize(f'../ISARA_data_files/LUT_data/AerosolLUT_1000_100_0.355_650bins_2325CRI_ln2rKr_Twomey.dat')
+    resolution = config["resolution"] if config else input("Enter the temporal resolution of interest in seconds (e.g., 30): ")
+    reference_platform = config["reference_platform"] if config else input("Enter the platform of interest (e.g., cirpas-to or MARINA-TOWER): ")
+    lut_filename = config["lut_filename"] if config else "AerosolLUT_1000_100_0.355_650bins_2325CRI_ln2rKr_Twomey.dat"
+    LUT_output_variables = initialize(str(data_root / "LUT_data" / lut_filename))
     output_filename_suffix = f'{camp_name_lower}-mrg{resolution}_{reference_platform}'
-    SD_Fit_Dictionary = dict_reconfig(np.load(f"../ISARA_data_files/{DN}/FitSDResults/{output_filename_suffix}_SD_Fit_Data.npy",allow_pickle='TRUE'))
+    SD_Fit_Dictionary = dict_reconfig(np.load(data_root / DN / "FitSDResults" / f"{output_filename_suffix}_SD_Fit_Data.npy", allow_pickle=True))
+    output_FN = f'{camp_name_lower}-mrg{resolution}_{reference_platform}_Synthetic_Data.npy'
+    synthetic_data_dir = data_root / DN / "SyntheticData"
+    remove_generated_files(synthetic_data_dir, exact_names=(output_FN,))
     R_values = SD_Fit_Dictionary['R']
     log10_P = SD_Fit_Dictionary['log10_P']
     fit_params_mode0 = SD_Fit_Dictionary['fit_params_0']
@@ -152,6 +176,6 @@ def Run():
             noisy_SD = add_noise(dNdlnr_d_synthetic[i1,idp],expected_er['dndlogdp'])
             finalout[f'noisy_SD_Bin{idp}'][i1] = noisy_SD
     output_dictionary = finalout
-    output_dictionary['SD_Fit_Dictionary_ACTIVATE'] = SD_Fit_Dictionary
-    output_FN = f'{camp_name_lower}-mrg{resolution}_{reference_platform}_Synthetic_Data.npy'
-    np.save(f'../ISARA_data_files/{DN}/SyntheticData/{output_FN}', output_dictionary) 
+    output_dictionary['SD_Fit_Dictionary'] = SD_Fit_Dictionary
+    synthetic_data_dir.mkdir(parents=True, exist_ok=True)
+    np.save(synthetic_data_dir / output_FN, output_dictionary)

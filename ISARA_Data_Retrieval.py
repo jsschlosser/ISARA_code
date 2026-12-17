@@ -8,10 +8,13 @@ import LUT
 initialize = LUT.initialize_spheres
 import numpy as np
 import os
+import re
 import sys
+from pathlib import Path
+from workflow_config import load_config, remove_generated_files
 import struct
 
-def RunISARA():
+def RunISARA(config_path=None):
 
     """
     After a series of user requested inputs,  retrieves complex refractive index and hygroscopicty from the measured aerosol size distributions and optical coefficients in each file (in .ict format) of the source directory.
@@ -345,9 +348,27 @@ def RunISARA():
     #rho_dry = 2.63
     rho_wet = 1.00  
 
-    DN = input("Enter the campaign name (e.g., ACTIVATE): ")   
+    config = None
+    if config_path:
+        config = load_config(
+            config_path,
+            [
+                "campaign",
+                "size_modes",
+                "dry_channels",
+                "wet_channels",
+                "validation_channels",
+                "insitu_subdirectory",
+                "lut_filename",
+            ],
+            "real-data retrieval",
+        )
+    data_root = config["_data_root"] if config else Path("../ISARA_data_files")
+    DN = config["campaign"] if config else input("Enter the campaign name (e.g., ACTIVATE): ")
+    campaign_dir = data_root / DN
     #dryorSP = input("Is the dry RH specified? Enter yes or no: ")
-    nummodes = int(input("Enter number of size distributions measured: "))
+    mode_configs = config["size_modes"] if config else None
+    nummodes = len(mode_configs) if config else int(input("Enter number of size distributions measured: "))
     modelist = np.empty(nummodes).astype(str)  
     UBcutoff = {}    
     LBcutoff = {}   
@@ -360,16 +381,32 @@ def RunISARA():
     full_dp["dpl"] = None
     maxdpglength = 0
     for i1 in range(nummodes):
-        keyname = input(f"Enter the instrument name for mode {i1+1} data (e.g., LAS): ")
+        mode_config = mode_configs[i1] if config else None
+        keyname = mode_config["instrument"] if config else input(
+            f"Enter the instrument name for mode {i1+1} data (e.g., LAS): "
+        )
         modelist[i1] = keyname
-        ifn = [f for f in os.listdir(f'../ISARA_data_files/{DN}/SDBinInfo/') if f.__contains__(keyname)]
-        dpData = Load_Size_Dists.Load(f'../ISARA_data_files/{DN}/SDBinInfo/{ifn[0]}')
+        bin_info_dir = campaign_dir / "SDBinInfo"
+        ifn = sorted(f for f in os.listdir(bin_info_dir) if keyname in f)
+        if not ifn:
+            raise FileNotFoundError(f"No size-bin information file found for {keyname} in {bin_info_dir}")
+        dpData = Load_Size_Dists.Load(bin_info_dir / ifn[0])
         #print(dpData)
         dpg[keyname] = grab_data(dpData,"Mid Points")*pow(10,-3) 
         dpu[keyname] = grab_data(dpData,"Upper Bounds")*pow(10,-3) 
         dpl[keyname] = grab_data(dpData,"Lower Bounds")*pow(10,-3) 
-        UBcutoff[keyname] = float(input(f"Enter the upper bound of particle sizes\nfor {keyname} data in nm (e.g., 125): "))*pow(10,-3)
-        LBcutoff[keyname] = float(input(f"Enter the lower bound of particle sizes\nfor {keyname} data in nm (e.g., 10): "))*pow(10,-3)
+        upper_size_nm = (
+            mode_config["upper_size_nm"]
+            if config
+            else input(f"Enter the upper bound of particle sizes\nfor {keyname} data in nm (e.g., 125): ")
+        )
+        lower_size_nm = (
+            mode_config["lower_size_nm"]
+            if config
+            else input(f"Enter the lower bound of particle sizes\nfor {keyname} data in nm (e.g., 10): ")
+        )
+        UBcutoff[keyname] = float(upper_size_nm)*pow(10,-3)
+        LBcutoff[keyname] = float(lower_size_nm)*pow(10,-3)
         dpcutoffflg = np.where((dpl[keyname]>=LBcutoff[keyname])&(dpu[keyname]<=UBcutoff[keyname]))[0]
         maxdpglength += len(dpcutoffflg)
         if i1 == 0:
@@ -380,39 +417,73 @@ def RunISARA():
             full_dp["dpg"] = np.hstack((full_dp["dpg"],dpg[keyname][dpcutoffflg]))
             full_dp["dpu"] = np.hstack((full_dp["dpu"],dpu[keyname][dpcutoffflg]))
             full_dp["dpl"] = np.hstack((full_dp["dpl"],dpl[keyname][dpcutoffflg]))
-    numwvl = int(input("Enter number of dry spectral channels measured (e.g., 3): "))
+    dry_channels = config["dry_channels"] if config else None
+    numwvl = len(dry_channels) if config else int(input("Enter number of dry spectral channels measured (e.g., 3): "))
     dry_wvl = {}
     dry_wvl["sca"] = np.full(numwvl,-1).astype(int)
     dry_wvl["abs"] = np.full(numwvl,-1).astype(int)
     dry_channel_color = np.full(numwvl,np.nan).astype(str) 
     for iwvl in range(numwvl):
-        dry_wvl["sca"][iwvl] = int(input(f"Enter scattering wavelength associated with channel {iwvl+1} in nm (e.g., 450): "))
-        dry_wvl["abs"][iwvl] = int(input(f"Enter absorption wavelength associated with channel {iwvl+1} in nm (e.g., 465): "))
-        dry_channel_color[iwvl] = input(f"Enter the wavelength color to represent channel {iwvl+1} (e.g., Blue, Green, or Red): ")
-    numwvl = int(input("Enter number of humidified spectral channels measured (e.g., 1): "))
+        channel = dry_channels[iwvl] if config else None
+        dry_wvl["sca"][iwvl] = int(channel["sca_nm"]) if config else int(input(f"Enter scattering wavelength associated with channel {iwvl+1} in nm (e.g., 450): "))
+        dry_wvl["abs"][iwvl] = int(channel["abs_nm"]) if config else int(input(f"Enter absorption wavelength associated with channel {iwvl+1} in nm (e.g., 465): "))
+        dry_channel_color[iwvl] = channel["color"] if config else input(f"Enter the wavelength color to represent channel {iwvl+1} (e.g., Blue, Green, or Red): ")
+    wet_channels = config["wet_channels"] if config else None
+    numwvl = len(wet_channels) if config else int(input("Enter number of humidified spectral channels measured (e.g., 1): "))
     wet_wvl = {}
     wet_wvl["sca"] = np.full(numwvl,-1).astype(int)
     wet_channel_color = np.full(numwvl,np.nan).astype(str) 
     for iwvl in range(numwvl):
-        wet_wvl["sca"][iwvl]  = int(input(f"Enter scattering wavelength associated with channel {iwvl+1} in nm (e.g., 450): "))
-        wet_channel_color[iwvl] = input(f"Enter the wavelength color to represent channel {iwvl+1} (e.g., Blue, Green, or Red): ")
-    addwvl = input(f"Are there any additional wavelengths needed? (yes or no): ")
+        channel = wet_channels[iwvl] if config else None
+        wet_wvl["sca"][iwvl] = int(channel["sca_nm"]) if config else int(input(f"Enter scattering wavelength associated with channel {iwvl+1} in nm (e.g., 450): "))
+        wet_channel_color[iwvl] = channel["color"] if config else input(f"Enter the wavelength color to represent channel {iwvl+1} (e.g., Blue, Green, or Red): ")
+    validation_channels = config["validation_channels"] if config else None
+    addwvl = "yes" if config and validation_channels else "no" if config else input(
+        "Are there any additional wavelengths needed? (yes or no): "
+    )
     if addwvl == "yes":
-        valwvl = input(f"Enter the additional wavelength channels speparated\nby a comma and a space (e.g., 370, 530, 1060): ")
-        val_wvl =  np.array(valwvl.split(", ")).astype(int)
-        valcolor = input(f"Enter the additional wavelength channels colors speparated\nby a comma and a space (e.g., Blue, Green, Red): ")
-        val_channel_color =  np.array(valcolor.split(", ")).astype(str)
+        if config:
+            val_wvl = np.array([channel["wavelength_nm"] for channel in validation_channels]).astype(int)
+            val_channel_color = np.array([channel["color"] for channel in validation_channels]).astype(str)
+        else:
+            valwvl = input(f"Enter the additional wavelength channels speparated\nby a comma and a space (e.g., 370, 530, 1060): ")
+            val_wvl =  np.array(valwvl.split(", ")).astype(int)
+            valcolor = input(f"Enter the additional wavelength channels colors speparated\nby a comma and a space (e.g., Blue, Green, Red): ")
+            val_channel_color =  np.array(valcolor.split(", ")).astype(str)
     else:
         val_wvl = None
-    data_directory = input("Enter the name of the directory that contains\nin-situ measurements (e.g., InsituData): ")
-    IFN = [f for f in os.listdir(f'../ISARA_data_files/{DN}/{data_directory}/') if f.endswith('.ict')]
-    desired_LUT = input("Enter the filename of the desired look-up table\n(e.g., AerosolLUT_1000_100_0.355_650bins_2325CRI_ln2rKr_Twomey.dat): ")
-    LUT_output_variables = initialize(f'../ISARA_data_files/LUT_data/{desired_LUT}')
+    data_directory = config["insitu_subdirectory"] if config else input(
+        "Enter the name of the directory that contains\nin-situ measurements (e.g., InsituData): "
+    )
+    input_dir = campaign_dir / data_directory
+    IFN = sorted(f for f in os.listdir(input_dir) if f.endswith(".ict"))
+    if not IFN:
+        raise FileNotFoundError(f"No .ict input files found in {input_dir}")
+    desired_LUT = config["lut_filename"] if config else input(
+        "Enter the filename of the desired look-up table\n(e.g., AerosolLUT_1000_100_0.355_650bins_2325CRI_ln2rKr_Twomey.dat): "
+    )
+    LUT_output_variables = initialize(data_root / "LUT_data" / desired_LUT)
+    retrieval_dir = campaign_dir / "Retrievals"
+    retrieval_dir.mkdir(parents=True, exist_ok=True)
+    output_prefixes = set()
+    for filename in IFN:
+        date_match = re.search(r"\d{8}", filename)
+        output_prefixes.add(
+            filename[:date_match.start()]
+            if date_match
+            else Path(filename).stem
+        )
+    remove_generated_files(
+        retrieval_dir,
+        prefixes=tuple(output_prefixes),
+        suffixes=(".npy",),
+        exclude_suffixes=("_DataRetrievals.npy",),
+    )
 
     for input_filename in IFN:
         print(input_filename)
         # import the .ict data into a dictonary
-        (output_dict, time, date, sd, Sc, Abs, RHsc, gamma)  = grab_ICT_Data(f'../ISARA_data_files/{DN}/{data_directory}/{input_filename}', modelist, dry_wvl)
+        (output_dict, time, date, sd, Sc, Abs, RHsc, gamma)  = grab_ICT_Data(input_dir / input_filename, modelist, dry_wvl)
         output_dict['SourceFlag'] = {}
         output_dict['Dims'] = {}
         for key in output_dict['VariableAttributes'].keys():
@@ -626,7 +697,7 @@ def RunISARA():
             print(output_dict[f'kappa-550_unitless'].size)           
             output_filename = np.array(input_filename.split('.ict'))
             output_filename = output_filename[0]
-            np.save(f'../ISARA_data_files/{DN}/Retrievals/{output_filename}.npy', output_dict)  
+            np.save(retrieval_dir / f"{output_filename}.npy", output_dict)
 
 if __name__ == "__main__":
     RunISARA()

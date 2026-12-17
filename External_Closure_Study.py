@@ -9,7 +9,8 @@ import os
 import sys
 from datetime import datetime
 from pathlib import Path
-from workflow_config import filter_filenames_by_date, load_config
+from workflow_config import filter_filenames_by_date, load_config, remove_generated_files
+from external_closure_files import match_files_by_flight_leg, select_latest_flight_files
 import matplotlib as mpl
 import matplotlib.pyplot as plt 
 from matplotlib.ticker import MaxNLocator
@@ -241,6 +242,10 @@ def Run(config_path=None):
         raise FileNotFoundError(
             f"No periods of interest matched configured flight dates {flight_dates!r} in {poi_dir}"
         )
+    remove_generated_files(
+        output_dir,
+        prefixes=(f"{camp_name}-External_Closure_",),
+    )
     prctile = [0,50,68,95,100]  
 
     sys.path.insert(0, os.path.abspath("../"))  
@@ -257,58 +262,65 @@ def Run(config_path=None):
             for datstr in LegID_dictionary:
                 #a = g[i1].split(",") # split string into array and define as number array
                 #datstr = str(a[0])
-                RSP_Filename = filter_filenames_by_date(os.listdir(rsp_dir), [datstr])
-                InSitu_Filename_spheres = filter_filenames_by_date(os.listdir(spherical_ambient_dir), [datstr])
-                InSitu_Filename_nonspheres = filter_filenames_by_date(os.listdir(nonspherical_dirs[0]), [datstr])
-                InSitu_Filename_nonspheres2 = filter_filenames_by_date(os.listdir(nonspherical_dirs[1]), [datstr])
-                Lidar_Filename = filter_filenames_by_date(os.listdir(hsrl_dir), [datstr])
-                if (len(InSitu_Filename_spheres) == 1) & (len(RSP_Filename) == 1) & (len(Lidar_Filename) == 1):
-                    print(InSitu_Filename_spheres[0])
-                    IS1_DirFN = str(spherical_ambient_dir / InSitu_Filename_spheres[0])
-                    IS2_DirFN = str(nonspherical_dirs[0] / InSitu_Filename_nonspheres[0])
-                    IS3_DirFN = str(nonspherical_dirs[1] / InSitu_Filename_nonspheres2[0])
-                    RSP_DirFN = str(rsp_dir / RSP_Filename[0])
-                    Lid_DirFN = str(hsrl_dir / Lidar_Filename[0])
-                    FN_suffix = f'{sep_dist}km_{sep_time}min_{datstr}'
-                    OPdict = CaseStudy(camp_name,IS1_DirFN,IS2_DirFN,IS3_DirFN,RSP_DirFN,Lid_DirFN,FN_suffix,sep_time,sep_dist,
-                                        out_directory_name,source_key_vars,LegID_dictionary[datstr],
-                                        aod_agreement_tolerance=aod_agreement_tolerance,
-                                        output_directory_path=output_dir)
+                file_groups = {
+                    "spherical ambient": select_latest_flight_files(
+                        filter_filenames_by_date(
+                            os.listdir(spherical_ambient_dir), [datstr]
+                        )
+                    ),
+                    "first nonspherical ambient": select_latest_flight_files(
+                        filter_filenames_by_date(
+                            os.listdir(nonspherical_dirs[0]), [datstr]
+                        )
+                    ),
+                    "second nonspherical ambient": select_latest_flight_files(
+                        filter_filenames_by_date(
+                            os.listdir(nonspherical_dirs[1]), [datstr]
+                        )
+                    ),
+                    "RSP": select_latest_flight_files(
+                        filter_filenames_by_date(os.listdir(rsp_dir), [datstr])
+                    ),
+                    "HSRL": select_latest_flight_files(
+                        filter_filenames_by_date(os.listdir(hsrl_dir), [datstr])
+                    ),
+                }
+                try:
+                    file_matches = match_files_by_flight_leg(file_groups)
+                except ValueError as error:
+                    print(f"Skipping {datstr}: {error}")
+                    continue
+                for leg, files in file_matches:
+                    print(files["spherical ambient"])
+                    IS1_DirFN = str(spherical_ambient_dir / files["spherical ambient"])
+                    IS2_DirFN = str(nonspherical_dirs[0] / files["first nonspherical ambient"])
+                    IS3_DirFN = str(nonspherical_dirs[1] / files["second nonspherical ambient"])
+                    RSP_DirFN = str(rsp_dir / files["RSP"])
+                    Lid_DirFN = str(hsrl_dir / files["HSRL"])
+                    FN_suffix = f"{sep_dist}km_{sep_time}min_{datstr}"
+                    output_key = datstr
+                    if leg is not None:
+                        FN_suffix += f"_L{leg}"
+                        output_key += f"L{leg}"
+                    OPdict = CaseStudy(
+                        camp_name,
+                        IS1_DirFN,
+                        IS2_DirFN,
+                        IS3_DirFN,
+                        RSP_DirFN,
+                        Lid_DirFN,
+                        FN_suffix,
+                        sep_time,
+                        sep_dist,
+                        out_directory_name,
+                        source_key_vars,
+                        LegID_dictionary[datstr],
+                        aod_agreement_tolerance=aod_agreement_tolerance,
+                        output_directory_path=output_dir,
+                    )
                     if OPdict is not None:
-                        output_dictionary[f'{sep_dist}km-{sep_time}min'][f"{datstr}"] = OPdict['data']
-                        stdv_dictionary[f'{sep_dist}km-{sep_time}min'][f"{datstr}"] = OPdict['sigma']  
-                elif (len(InSitu_Filename_spheres) >1) & (len(RSP_Filename) == 1) & (len(Lidar_Filename) == 1):
-                    RSP_DirFN = str(rsp_dir / RSP_Filename[0])
-                    Lid_DirFN = str(hsrl_dir / Lidar_Filename[0])
-                    for ifn in range(len(InSitu_Filename_spheres)):
-                        print(InSitu_Filename_spheres[ifn])
-                        IS1_DirFN = str(spherical_ambient_dir / InSitu_Filename_spheres[ifn])
-                        IS2_DirFN = str(nonspherical_dirs[0] / InSitu_Filename_nonspheres[ifn])
-                        IS3_DirFN = str(nonspherical_dirs[1] / InSitu_Filename_nonspheres2[ifn])
-                        FN_suffix = f'{sep_dist}km_{sep_time}min_{datstr}_{ifn}'
-                        OPdict = CaseStudy(camp_name,IS1_DirFN,IS2_DirFN,IS3_DirFN,RSP_DirFN,Lid_DirFN,FN_suffix,sep_time,sep_dist,
-                                            out_directory_name,source_key_vars,LegID_dictionary[datstr],
-                                            aod_agreement_tolerance=aod_agreement_tolerance,
-                                            output_directory_path=output_dir)
-                        if OPdict is not None: 
-                            output_dictionary[f'{sep_dist}km-{sep_time}min'][f"{datstr}L{ifn}"] = OPdict['data']
-                            stdv_dictionary[f'{sep_dist}km-{sep_time}min'][f"{datstr}L{ifn}"] = OPdict['sigma']            
-                elif (len(InSitu_Filename_spheres) >1) & (len(RSP_Filename) == 1) & (len(Lidar_Filename) >1):
-                    RSP_DirFN = str(rsp_dir / RSP_Filename[0])
-                    for ifn in range(len(InSitu_Filename_spheres)):
-                        print(InSitu_Filename_spheres[ifn])  
-                        Lid_DirFN = str(hsrl_dir / Lidar_Filename[ifn])
-                        IS1_DirFN = str(spherical_ambient_dir / InSitu_Filename_spheres[ifn])
-                        IS2_DirFN = str(nonspherical_dirs[0] / InSitu_Filename_nonspheres[ifn])
-                        IS3_DirFN = str(nonspherical_dirs[1] / InSitu_Filename_nonspheres2[ifn])
-                        FN_suffix = f'{sep_dist}km_{sep_time}min_{datstr}_L{ifn}'
-                        OPdict = CaseStudy(camp_name,IS1_DirFN,IS2_DirFN,IS3_DirFN,RSP_DirFN,Lid_DirFN,FN_suffix,sep_time,sep_dist,
-                                            out_directory_name,source_key_vars,LegID_dictionary[datstr],
-                                            aod_agreement_tolerance=aod_agreement_tolerance,
-                                            output_directory_path=output_dir)
-                        if OPdict is not None:
-                            output_dictionary[f'{sep_dist}km-{sep_time}min'][f"{datstr}L{ifn}"] = OPdict['data']
-                            stdv_dictionary[f'{sep_dist}km-{sep_time}min'][f"{datstr}L{ifn}"] = OPdict['sigma']       
+                        output_dictionary[f"{sep_dist}km-{sep_time}min"][output_key] = OPdict["data"]
+                        stdv_dictionary[f"{sep_dist}km-{sep_time}min"][output_key] = OPdict["sigma"]
             if not output_dictionary[f'{sep_dist}km-{sep_time}min']:
                 raise RuntimeError(
                     f"No collocations were produced for {camp_name} {datstr}; "

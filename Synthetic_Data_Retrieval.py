@@ -5,8 +5,10 @@ run_LUT = LUT.run
 import numpy as np
 import os
 import sys
+from pathlib import Path
+from workflow_config import load_config, remove_generated_files
 #from pathos.multiprocessing import ProcessPool
-def Run():
+def Run(config_path=None):
     """
     Runs paired noisy and clean-optical ISARA retrievals on the synthetic data.
     The clean control holds the noisy size distribution fixed.
@@ -22,13 +24,38 @@ def Run():
     * ``sys`` 
     """ 
     sys.path.insert(0, os.path.abspath("../"))  
+    config = load_config(
+        config_path,
+        [
+            "campaign",
+            "synthetic_data_filename",
+            "synthetic_data_subdirectory",
+            "synthetic_retrieval_filename",
+            "synthetic_retrieval_subdirectory",
+            "lut_filename",
+        ],
+        "synthetic-data retrieval",
+    ) if config_path else None
+    data_root = config["_data_root"] if config else Path("../ISARA_data_files")
+    campaign = config["campaign"] if config else "ACTIVATE"
+    synthetic_data_filename = config["synthetic_data_filename"] if config else (
+        "activate-mrg-activate-large-smps_hu25_Synthetic_Data.npy"
+    )
+    synthetic_data_subdirectory = config["synthetic_data_subdirectory"] if config else "SyntheticData"
+    synthetic_retrieval_subdirectory = config["synthetic_retrieval_subdirectory"] if config else "SyntheticRetrievals"
+    synthetic_retrieval_filename = config["synthetic_retrieval_filename"] if config else "activate_Synthetic_retrievals"
+    lut_filename = config["lut_filename"] if config else (
+        "AerosolLUT_1000_100_0.355_650bins_2325CRI_ln2rKr_Twomey.dat"
+    )
+    synthetic_data_path = data_root / campaign / synthetic_data_subdirectory / synthetic_data_filename
+    synthetic_retrieval_dir = data_root / campaign / synthetic_retrieval_subdirectory
 
     # Number of cores you want to use
     #number_of_cores = 32    
 
     # This should be at the start of the code to minimize the fork size
     #pool = ProcessPool(ncpus=number_of_cores)   
-    LUT_output_variables = initialize(f'../ISARA_data_files/LUT_data/AerosolLUT_1000_100_0.355_650bins_2325CRI_ln2rKr_Twomey.dat')
+    LUT_output_variables = initialize(str(data_root / "LUT_data" / lut_filename))
   
     def dict_reconfig(
         dictionaryname,
@@ -215,9 +242,11 @@ def Run():
     (
         output_dict, noisy_sd, dpg, clean_sca, clean_abs, clean_wet_sca,
         noisy_sca, noisy_abs, noisy_wet_sca, dry_wvl, wet_wvl
-    ) = grab_synthetic_Data(
-        '../ISARA_data_files/ACTIVATE/SyntheticData/'
-        'activate-mrg-activate-large-smps_hu25_Synthetic_Data.npy'
+    ) = grab_synthetic_Data(synthetic_data_path)
+    synthetic_retrieval_dir.mkdir(parents=True, exist_ok=True)
+    remove_generated_files(
+        synthetic_retrieval_dir,
+        exact_names=(f"{synthetic_retrieval_filename}.npy",),
     )
     L1 = len(noisy_sd[0,:])
     # Loop through each of the rows here using multiprocessing. This will split the rows across multiple different cores. Each row will be its own index in `line_data` 
@@ -254,8 +283,7 @@ def Run():
                 output_dict[clean_key] = np.full((L1), np.nan)
             output_dict[clean_key][i1] = value
     print(output_dict[f"kappa-{dry_wvl["sca"][1]}_unitless"].size)       
-    output_filename = 'activate_Synthetic_retrievals'
-    np.save(f'../ISARA_data_files/ACTIVATE/SyntheticRetrievals/{output_filename}.npy', output_dict)  
+    np.save(synthetic_retrieval_dir / f"{synthetic_retrieval_filename}.npy", output_dict)
 
     # Close the pool to any new jobs and remove it
     #pool.close()

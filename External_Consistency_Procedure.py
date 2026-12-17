@@ -1559,6 +1559,94 @@ def CaseStudy(
                     rsp_dat = None
             else:
                 rsp_dat = None
+            remote_profiles = [
+                (
+                    "HSRL-2",
+                    HSRL_col_data["lat"][i1],
+                    HSRL_col_data["lon"][i1],
+                    "xkcd:royal blue",
+                    "s",
+                )
+            ]
+            if rsp_dat is not None:
+                remote_profiles.append(
+                    (
+                        "RSP",
+                        RSP_col_data["lat"][i1, 0],
+                        RSP_col_data["lon"][i1, 0],
+                        "xkcd:dark orange",
+                        "^",
+                    )
+                )
+            valid_remote_profiles = [
+                profile for profile in remote_profiles
+                if np.all(np.isfinite(profile[1:3]))
+            ]
+            if np.all(np.isfinite([is_lat, is_lon])) and valid_remote_profiles:
+                fig_location, ax_location = plt.subplots(figsize=(8, 6), dpi=200)
+                ax_location.scatter(
+                    is_lon,
+                    is_lat,
+                    color="xkcd:dark green",
+                    marker="D",
+                    s=85,
+                    edgecolor="black",
+                    zorder=3,
+                    label="In-situ profile mean",
+                )
+                map_lons = [is_lon]
+                map_lats = [is_lat]
+                for profile_name, remote_lat, remote_lon, profile_color, marker in valid_remote_profiles:
+                    distance_km = haversine_distance(
+                        is_lat, is_lon, remote_lat, remote_lon
+                    )
+                    ax_location.plot(
+                        [is_lon, remote_lon],
+                        [is_lat, remote_lat],
+                        color=profile_color,
+                        linewidth=1.5,
+                        alpha=0.8,
+                        zorder=1,
+                    )
+                    ax_location.scatter(
+                        remote_lon,
+                        remote_lat,
+                        color=profile_color,
+                        marker=marker,
+                        s=75,
+                        edgecolor="black",
+                        zorder=3,
+                        label=f"{profile_name} profile ({distance_km:.2f} km)",
+                    )
+                    ax_location.annotate(
+                        f"{distance_km:.2f} km",
+                        ((is_lon + remote_lon) / 2, (is_lat + remote_lat) / 2),
+                        xytext=(4, 4),
+                        textcoords="offset points",
+                        fontsize=9,
+                        bbox={"facecolor": "white", "alpha": 0.8, "edgecolor": "none"},
+                    )
+                    map_lons.append(remote_lon)
+                    map_lats.append(remote_lat)
+                mean_latitude = np.nanmean(map_lats)
+                longitude_padding = max((max(map_lons) - min(map_lons)) * 0.15, 0.01)
+                latitude_padding = max((max(map_lats) - min(map_lats)) * 0.15, 0.01)
+                ax_location.set_xlim(min(map_lons) - longitude_padding, max(map_lons) + longitude_padding)
+                ax_location.set_ylim(min(map_lats) - latitude_padding, max(map_lats) + latitude_padding)
+                ax_location.set_aspect(
+                    1 / max(abs(np.cos(np.radians(mean_latitude))), 1e-6)
+                )
+                ax_location.set_xlabel("Longitude (degrees)")
+                ax_location.set_ylabel("Latitude (degrees)")
+                ax_location.set_title(f"External-closure profile locations: {legid}")
+                ax_location.grid(True, linestyle=":", alpha=0.6)
+                ax_location.legend(loc="best")
+                fig_location.tight_layout()
+                fig_location.savefig(
+                    f"{filename_prefix}-External_Closure_Profile_Locations_{legid}_{ouput_filename_suffix}.png",
+                    dpi=300,
+                )
+                plt.close(fig_location)
             fine_sd_adj_time = np.full((leg_dur,len(D_grd["dpg"]),3),np.nan)
             coarse_sd_time = np.full((leg_dur,len(D_grd["dpg"]),3),np.nan)
             fine_sd_time = np.full((leg_dur,len(D_grd["dpg"]),3),np.nan)

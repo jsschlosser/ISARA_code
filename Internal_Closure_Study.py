@@ -23,13 +23,15 @@ import numpy.matlib
 import seaborn
 import probscale
 import warnings
+from pathlib import Path
+from workflow_config import load_config, remove_generated_files
 warnings.simplefilter('ignore')
 clear_bkgd = {'axes.facecolor':'none', 'figure.facecolor':'none'}
 #seaborn.set(style='ticks', context='talk', color_codes=True, rc=clear_bkgd)
 # load up some example data from the seaborn package
 tips = seaborn.load_dataset("tips")
 iris = seaborn.load_dataset("iris")
-def Run():
+def Run(config_path=None):
   """
   Performs internal consistency analyses on retrieved dataset.   
   
@@ -132,10 +134,27 @@ def Run():
   fs =14
   lw = 1.5
   full_wvl = {}        
-  wvls_sca = input(f"Enter the scattering wavelength channels speparated\nby a comma and a space (e.g., 370, 530, 1060): ")
-  full_wvl["Sc"] =  np.array(wvls_sca.split(", ")).astype(int)
-  wvls_abs = input(f"Enter the scattering wavelength channels speparated\nby a comma and a space (e.g., 370, 530, 1060): ")
-  full_wvl["Abs"] =  np.array(wvls_abs.split(", ")).astype(int)
+  config = load_config(
+      config_path,
+      [
+          "campaign",
+          "resolution",
+          "reference_platform",
+          "scattering_wavelengths",
+          "absorption_wavelengths",
+          "rh_variable",
+          "inlet_flag_variable",
+          "altitude_variable",
+      ],
+      "internal-closure study",
+  ) if config_path else None
+  data_root = config["_data_root"] if config else Path("../ISARA_data_files")
+  full_wvl["Sc"] = np.array(config["scattering_wavelengths"]).astype(int) if config else np.array(
+      input("Enter the scattering wavelength channels separated by a comma and a space (e.g., 370, 530, 1060): ").split(", ")
+  ).astype(int)
+  full_wvl["Abs"] = np.array(config["absorption_wavelengths"]).astype(int) if config else np.array(
+      input("Enter the absorption wavelength channels separated by a comma and a space (e.g., 370, 530, 1060): ").split(", ")
+  ).astype(int)
   val_wvl = np.array([530]) 
 
   IRI = np.arange(0.0, 0.08, 0.001).reshape(-1) 
@@ -156,10 +175,10 @@ def Run():
   newcolors[-1, :] = blk
   newcolors = np.vstack((gry,newcolors))
   cmap = ListedColormap(newcolors)
-  camp_name = input("Enter the campaign name in capital case (e.g., ARCSIX): ") 
+  camp_name = config["campaign"] if config else input("Enter the campaign name in capital case (e.g., ARCSIX): ")
   camp_name_lower = camp_name.lower()
-  resolution = input("Enter the temporal resolution of interest in seconds (e.g., 30): ") 
-  reference_platform = input("Enter the platform of interest (e.g., cirpas-to or MARINA-TOWER): ")  
+  resolution = config["resolution"] if config else input("Enter the temporal resolution of interest in seconds (e.g., 30): ")
+  reference_platform = config["reference_platform"] if config else input("Enter the platform of interest (e.g., cirpas-to or MARINA-TOWER): ")
   
 
   prctile = [0,10,50,68,90,95,100]
@@ -182,9 +201,10 @@ def Run():
 
   rsindex = 0
   output_filename_suffix = f'{camp_name_lower}-mrg{resolution}_{reference_platform}'
-  output_filename=f'../ISARA_data_files/{camp_name}/Retrievals/{output_filename_suffix}_DataRetrievals.npy'
+  campaign_dir = data_root / camp_name
+  output_filename = campaign_dir / "Retrievals" / f"{output_filename_suffix}_DataRetrievals.npy"
   print(output_filename)
-  OP_Dictionary = dict_reconfig(np.load(f'./{output_filename}',allow_pickle='TRUE'))
+  OP_Dictionary = dict_reconfig(np.load(output_filename, allow_pickle=True))
   CRI_flag = grabvalues(OP_Dictionary,'attempt_flag_CRI')[0]
   Npt00 = np.nansum(CRI_flag==0)
   print(f'Number of points without enough data: {Npt00}')
@@ -202,12 +222,12 @@ def Run():
   print(f'Number of successful kappa retrievals: {Npt12}')    
   print('(Successes)/(Attempts)x100: %i'%((Npt12/(Npt11+Npt12))*100),'%')
 
-  RH_name = input("Enter the short name of the variable representing ambient relative humidity in source data file: ")  
+  RH_name = config["rh_variable"] if config else input("Enter the short name of the variable representing ambient relative humidity in source data file: ")
   RHa = grabvalues(OP_Dictionary,RH_name)[0]
-  InletFlag_name = input("Enter the short name of the variable associated with the inlet flag in source data file: ") 
+  InletFlag_name = config["inlet_flag_variable"] if config else input("Enter the short name of the variable associated with the inlet flag in source data file: ")
   #InletFlag = grabvalues(OP_Dictionary,InletFlag_name)[0]
   #IDX3 = np.where((InletFlag>0))[0]
-  Alt_name = input("Enter the short name of the variable representing aircraft altitude in source data file: ")  
+  Alt_name = config["altitude_variable"] if config else input("Enter the short name of the variable representing aircraft altitude in source data file: ")
   GPS_Alt = grabvalues(OP_Dictionary,Alt_name)[0] 
   #RH = grabvalues(OP_Dictionary,'RHw_DLH_DISKIN_ ')
   stdPT_LAS = grabvalues(OP_Dictionary,'stdPT_ZIEMBA')[0]
@@ -317,15 +337,35 @@ def Run():
 
   p0 = [1e5, 1e-3, 2, 3e3, 20e-3, 2]# [5e4, 1e-3, 2, 5e4, 1e-3, 2, 1e1, 0.01, 2]#[1e5, 1e-3, 2, 3e3, 20e-3, 2]# initial guesses 
   n_modes = 2
-  fitresults = SD_Fit.Run(n_modes,p0,dpg,sd,Cal_Abs[f'{full_wvl["Abs"][1]}'],Cal_Sc[f'{full_wvl["Sc"][1]}'],f'../ISARA_data_files/{camp_name}/FitSDResults/')#*10**(-6)*10**(-6)
+  fit_dir = campaign_dir / "FitSDResults"
+  fit_dir.mkdir(parents=True, exist_ok=True)
+  consistency_dir = campaign_dir / "InternalConsistency"
+  consistency_dir.mkdir(parents=True, exist_ok=True)
+  remove_generated_files(
+      fit_dir,
+      prefixes=(f"{output_filename_suffix}_",),
+  )
+  remove_generated_files(
+      consistency_dir,
+      prefixes=(f"{output_filename_suffix}_DataRetrievals_",),
+  )
+  fitresults = SD_Fit.Run(
+      n_modes,
+      p0,
+      dpg,
+      sd,
+      Cal_Abs[f'{full_wvl["Abs"][1]}'],
+      Cal_Sc[f'{full_wvl["Sc"][1]}'],
+      str(fit_dir / f"{output_filename_suffix}_"),
+  )
 
   fitresults['measured_size_distribution'] = sd
   fitresults['measured_dpg'] = dpg
   fitresults['measured_dpu'] = dpu
   fitresults['measured_dpl'] = dpl
 
-  np.save(f'../ISARA_data_files/{camp_name}/FitSDResults/{output_filename_suffix}_SD_Fit_Data.npy', fitresults) 
-  consit_file_location = f'../ISARA_data_files/{camp_name}/InternalConsistency/{output_filename_suffix}'
+  np.save(fit_dir / f'{output_filename_suffix}_SD_Fit_Data.npy', fitresults)
+  consit_file_location = consistency_dir / output_filename_suffix
   prctile = [0,10,50,68,90,95,100]  
 
   pltidx = np.zeros((Lwvl*2,2)).astype(int)
@@ -679,7 +719,7 @@ def Run():
                   prctile_lst_y,'mean_y','stdev_y','MoranI','MoranEI','MoranI_znorm','MoranI_pnorm','MoranI_zrand','MoranI_prand','count','not_enough_measurements','total_attempts','successful_retrievals'))
   str_data = np.char.mod("%10.6f", stats_dict.T)
   str_data= np.column_stack((rows,str_data))
-  output_filename = f"../ISARA_data_files/{camp_name}/InternalConsistency/{output_filename_suffix}_DataRetrievals_1to1_stats.csv"
+  output_filename = consistency_dir / f"{output_filename_suffix}_DataRetrievals_1to1_stats.csv"
   with open(output_filename, 'w') as f:
       np.savetxt(f, str_data, delimiter=', ', fmt='%s', header=colnames)   
 
@@ -961,7 +1001,7 @@ def Run():
   rows = ["%0.1f"%(x[ix]) for ix in range(0,len(x))]
   str_data = np.char.mod("%10.6f", stats_sd.T)
   str_data= np.column_stack((rows,str_data))
-  output_filename = f"../ISARA_data_files/{camp_name}/InternalConsistency/{output_filename_suffix}_DataRetrievals_SD_stats.csv"
+  output_filename = consistency_dir / f"{output_filename_suffix}_DataRetrievals_SD_stats.csv"
   with open(output_filename, 'w') as f:
       np.savetxt(f, str_data, delimiter=', ', fmt='%s', header=colnames)  
 
@@ -1067,7 +1107,7 @@ def Run():
   rows = Lst
   str_data = np.char.mod("%10.6f", stats_y2.T)
   str_data= np.column_stack((rows,str_data))
-  output_filename = f"../ISARA_data_files/{camp_name}/InternalConsistency/{output_filename_suffix}_DataRetrievals_Kappa_IRI_stats.csv"
+  output_filename = consistency_dir / f"{output_filename_suffix}_DataRetrievals_Kappa_IRI_stats.csv"
   with open(output_filename, 'w') as f:
         np.savetxt(f, str_data, delimiter=', ', fmt='%s', header=colnames)  
  
