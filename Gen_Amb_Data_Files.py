@@ -1,6 +1,6 @@
 import Calculate_Ambient_Properties
 calprps = Calculate_Ambient_Properties.Run
-import lut as LUT
+import LUT
 initialize_spheres = LUT.initialize_spheres
 initialize_spheroids  = LUT.initialize_spheroids 
 import Load_Size_Dists
