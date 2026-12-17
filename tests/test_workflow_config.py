@@ -3,7 +3,12 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from workflow_config import filter_filenames_by_date, load_config, resolve_campaign_path
+from workflow_config import (
+    _resolve_path,
+    filter_filenames_by_date,
+    load_config,
+    resolve_campaign_path,
+)
 
 
 class WorkflowConfigTests(unittest.TestCase):
@@ -38,6 +43,12 @@ class WorkflowConfigTests(unittest.TestCase):
 
         with self.assertRaisesRegex(ValueError, "data_root"):
             load_config(self.config_path, ("campaign",), "test")
+
+    def test_resolve_path_maps_windows_drive_paths_to_wsl_mounts(self):
+        self.assertEqual(
+            _resolve_path(r"B:\ISARA_Repo\ISARA_data_files", platform="posix"),
+            Path("/mnt/b/ISARA_Repo/ISARA_data_files"),
+        )
 
     def test_filter_filenames_by_date(self):
         filenames = ["flight_20200214.nc", "flight_20200215.nc"]
