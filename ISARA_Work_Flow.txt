@@ -215,6 +215,16 @@ Falcon
 FalconLegID
 exit()
 
+# In-situ/RSP/HSRL collocation prefers the nearest pair within the configured
+# space-time search radius when total AOD agrees within 0.04 at every shared
+# finite wavelength (355 and/or 532 nm). RSP total AOD sums fine, sea-salt/
+# coarse, and dust; wavelengths missing a component are excluded. RSP points
+# must pass the normalized cost-function filter. If no agreeing pair is found
+# for an in-situ sample, its original space-time matches remain as a fallback.
+# External-closure profiles show RSP fine, sea-salt/coarse, and dust
+# effective-radius and effective-variance references; dust and sea-salt/coarse
+# share the coarse-mode subplots.
+
 cd /mnt/b/ISARA_Repo/ISARA_data_files/ACTIVATE/ExternalClosure/Sphere_kappa0-cri1-33
 cp * /mnt/d/ACTIVATE/ExternalClosure/Sphere_kappa0-cri1-33
 cp * /mnt/e/ACTIVATE/ExternalClosure/Sphere_kappa0-cri1-33

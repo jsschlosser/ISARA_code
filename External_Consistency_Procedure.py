@@ -25,6 +25,75 @@ from scipy.interpolate import pchip_interpolate
 import warnings
 warnings.simplefilter('ignore')
 
+
+def _select_aod_consistent_matches(
+    matches_rsp,
+    matches_hsrl,
+    rsp_tree,
+    hsrl_tree,
+    is_tree,
+    rsp_total_aod,
+    hsrl_total_aod,
+    rsp_costfunction,
+    aod_agreement_tolerance,
+):
+    """Choose nearest per-in-situ RSP/HSRL pairs with agreeing shared AOD.
+
+    Candidate lists are generated with the existing spatiotemporal search
+    radius. For each in-situ point, the nearest pair is selected when at least
+    one shared finite AOD wavelength agrees within tolerance and all shared
+    finite wavelengths agree. If no such pair exists, that point's original
+    candidate lists are retained as a fallback.
+    """
+    selected_rsp = []
+    selected_hsrl = []
+    n_shared_wavelengths = min(rsp_total_aod.shape[1], hsrl_total_aod.shape[1])
+
+    for is_index, (rsp_candidates, hsrl_candidates) in enumerate(zip(matches_rsp, matches_hsrl)):
+        rsp_candidates = np.asarray(rsp_candidates, dtype=int)
+        hsrl_candidates = np.asarray(hsrl_candidates, dtype=int)
+        pair_selected = False
+
+        if rsp_candidates.size and hsrl_candidates.size and n_shared_wavelengths:
+            quality_rsp_candidates = rsp_candidates[
+                np.isfinite(rsp_costfunction[rsp_candidates])
+                & (rsp_costfunction[rsp_candidates] < 0.15)
+            ]
+            rsp_aod = rsp_total_aod[quality_rsp_candidates, :n_shared_wavelengths]
+            hsrl_aod = hsrl_total_aod[hsrl_candidates, :n_shared_wavelengths]
+            aod_difference = np.abs(rsp_aod[:, None, :] - hsrl_aod[None, :, :])
+            shared_finite = np.isfinite(rsp_aod[:, None, :]) & np.isfinite(hsrl_aod[None, :, :])
+            agrees = (
+                np.any(shared_finite, axis=2)
+                & np.all(~shared_finite | (aod_difference <= aod_agreement_tolerance), axis=2)
+            )
+            agreeing_pairs = np.argwhere(agrees)
+
+            if agreeing_pairs.size:
+                rsp_distance = np.linalg.norm(
+                    rsp_tree.data[quality_rsp_candidates] - is_tree.data[is_index],
+                    axis=1,
+                )
+                hsrl_distance = np.linalg.norm(
+                    hsrl_tree.data[hsrl_candidates] - is_tree.data[is_index],
+                    axis=1,
+                )
+                pair_distances = (
+                    rsp_distance[agreeing_pairs[:, 0]]
+                    + hsrl_distance[agreeing_pairs[:, 1]]
+                )
+                nearest_pair = agreeing_pairs[np.argmin(pair_distances)]
+                selected_rsp.append(quality_rsp_candidates[nearest_pair[0]])
+                selected_hsrl.append(hsrl_candidates[nearest_pair[1]])
+                pair_selected = True
+
+        if not pair_selected:
+            selected_rsp.extend(rsp_candidates)
+            selected_hsrl.extend(hsrl_candidates)
+
+    return np.unique(selected_rsp), np.unique(selected_hsrl)
+
+
 def CaseStudy(
     camp_name,
     Insitu_Spherical_Retrieval_filename,
@@ -37,10 +106,19 @@ def CaseStudy(
     spatial_separation_constraint,
     out_directory_name,
     source_key_vars,
-    LegID_dictionary
+    LegID_dictionary,
+    aod_agreement_tolerance=0.04,
 ):
     """
     Performs a external closure analysis on between data from in-situ, RSP, HSRL files taken on the same day with coincident measurements.   
+
+    Where both remote-sensing instruments have nearby observations, the nearest
+    RSP/HSRL pair is preferred when total AOD agrees within the configured
+    tolerance at every shared finite wavelength (355 and/or 532 nm). The
+    RSP total is summed from its fine, coarse, and dust modes; wavelengths with
+    a missing component are not used to form a pair. The existing
+    spatial/temporal candidate selection is retained for individual instruments
+    when no agreeing pair is available.
     
     :Authors: Joseph Schlosser
     :Revised: 4 Aug 2026
@@ -82,9 +160,13 @@ def CaseStudy(
     :type source_key_vars: str     
     :param LegID_dictionary: filename correspoding to the file with datetimes of interest.
     :type LegID_dictionary: str                       
+    :param aod_agreement_tolerance: Maximum absolute total-AOD difference between paired RSP and HSRL observations; defaults to 0.04.
+    :type aod_agreement_tolerance: float
     :returns: output_dictionary
     :rtype: dictionary
     """ 
+    if not np.isfinite(aod_agreement_tolerance) or aod_agreement_tolerance < 0:
+        raise ValueError("aod_agreement_tolerance must be a finite, non-negative value")
     
     def flatten(l):
         """
@@ -265,19 +347,21 @@ def CaseStudy(
         valid_mask = (bin_indices >= 1) & (bin_indices <= n_bins)
         v_indices = bin_indices[valid_mask] - 1  # 0-indexed bin tracking
         v_y = y_3d[valid_mask]                    # Shape: (n_valid, M, P)
-        counts = np.bincount(v_indices, minlength=n_bins)# 4. Track number of elements falling into each bin
-        counts_expanded = counts[:, np.newaxis, np.newaxis]  # Shape (n_bins, 1, 1)
-        sum_y = np.zeros((n_bins, M, P))# 5. Multi-dimensional accumulation via advanced indexing
+        sum_y = np.zeros((n_bins, M, P))# 4. Multi-dimensional accumulation via advanced indexing
         sum_y2 = np.zeros((n_bins, M, P))
+        valid_counts = np.zeros((n_bins, M, P), dtype=int)
+        finite_mask = np.isfinite(v_y)
+        v_y_clean = np.where(finite_mask, v_y, 0)
         idx_tuple = (v_indices, slice(None), slice(None))# Explicitly index axis 0 with v_indices, while taking all elements of axes 1 and 2
-        np.add.at(sum_y, idx_tuple, v_y)         
-        np.add.at(sum_y2, idx_tuple, v_y**2)     
+        np.add.at(sum_y, idx_tuple, v_y_clean)
+        np.add.at(sum_y2, idx_tuple, v_y_clean**2)
+        np.add.at(valid_counts, idx_tuple, finite_mask)
         bin_means = np.full((n_bins, M, P), np.nan)# 6. Calculate Vectorized Means
-        has_data = counts > 0
-        bin_means[has_data] = sum_y[has_data] / counts_expanded[has_data]
+        has_data = valid_counts > 0
+        bin_means[has_data] = sum_y[has_data] / valid_counts[has_data]
         bin_stdevs = np.full((n_bins, M, P), np.nan)# 7. Calculate Vectorized Sample Standard Deviations (ddof=1)
-        has_enough_data = counts > 1
-        variance = (sum_y2[has_enough_data] - (sum_y[has_enough_data]**2 / counts_expanded[has_enough_data])) / (counts_expanded[has_enough_data] - 1)
+        has_enough_data = valid_counts > 1
+        variance = (sum_y2[has_enough_data] - (sum_y[has_enough_data]**2 / valid_counts[has_enough_data])) / (valid_counts[has_enough_data] - 1)
         bin_stdevs[has_enough_data] = np.sqrt(np.clip(variance, 0, None))
         bin_stdevs[np.isnan(bin_stdevs)]=0
         out = np.stack([bin_means, bin_stdevs], axis=-1)# 8. Stack outputs along the final axis -> Shape: (n_bins, M, P, 2)
@@ -563,8 +647,20 @@ def CaseStudy(
     RSP_data["N"][:,-1] = np.nansum(RSP_data["N"][:,:n_rsp_components],axis=1)
     RSP_data["N_unc"][:,-1] = np.sqrt(np.nansum(RSP_data["N_unc"][:,:n_rsp_components]**2,axis=1))
     RSP_data["ext"][:,-1,:] = np.nansum(RSP_data["ext"][:,:n_rsp_components,:],axis=1)
-    RSP_data["aod"][:,-1,:] = np.nansum(RSP_data["aod"][:,:n_rsp_components,:],axis=1)
-    RSP_data["aod_unc"][:,-1,:] = np.sqrt(np.nansum(RSP_data["aod_unc"][:,:n_rsp_components,:]**2,axis=1))
+    component_aod = RSP_data["aod"][:,:n_rsp_components,:]
+    has_component_aod = np.all(np.isfinite(component_aod),axis=1)
+    RSP_data["aod"][:,-1,:] = np.where(
+        has_component_aod,
+        np.nansum(component_aod,axis=1),
+        np.nan,
+    )
+    component_aod_unc = RSP_data["aod_unc"][:,:n_rsp_components,:]
+    has_component_aod_unc = np.all(np.isfinite(component_aod_unc),axis=1)
+    RSP_data["aod_unc"][:,-1,:] = np.where(
+        has_component_aod_unc,
+        np.sqrt(np.nansum(component_aod_unc**2,axis=1)),
+        np.nan,
+    )
     valid_ssa_ext = np.where(
         np.isfinite(RSP_data["ssa"][:,:n_rsp_components,:])
         & np.isfinite(RSP_data["ext"][:,:n_rsp_components,:]),
@@ -680,17 +776,31 @@ def CaseStudy(
             kdtree_HSRL = gen_KDtree(pt_HSRL,time_scale_factor)   
 
             matches_RSP = kdtree_IS.query_ball_tree(kdtree_RSP,r=r_4d)
+            matches_HSRL = kdtree_IS.query_ball_tree(kdtree_HSRL,r=r_4d)
             flat_indices = [idx for sublist in matches_RSP for idx in sublist]
             RSP_points = np.unique(flat_indices)
+            flat_indices = [idx for sublist in matches_HSRL for idx in sublist]
+            HSRL_points = np.unique(flat_indices)
+
+            if RSP_points.size and HSRL_points.size:
+                RSP_points, HSRL_points = _select_aod_consistent_matches(
+                    matches_RSP,
+                    matches_HSRL,
+                    kdtree_RSP,
+                    kdtree_HSRL,
+                    kdtree_IS,
+                    RSP_data["aod"][:,-1,:],
+                    HSRL_data["aod"],
+                    RSP_data["costfunction"],
+                    aod_agreement_tolerance,
+                )
+
             if len(RSP_points)>0:
                 Collocated_data["RSP_Data"] = {}
                 valid_rsp_matches = True
                 for key in RSP_data:
                     Collocated_data["RSP_Data"][key] = RSP_data[key][RSP_points,...]    
 
-            matches_HSRL = kdtree_IS.query_ball_tree(kdtree_HSRL,r=r_4d)
-            flat_indices = [idx for sublist in matches_HSRL for idx in sublist]
-            HSRL_points = np.unique(flat_indices)
             if len(HSRL_points)>0:
                 Collocated_data["HSRL_Data"] = {}
                 valid_hsrl_matches = True
@@ -1666,20 +1776,58 @@ def CaseStudy(
                 ax0[2,0].errorbar(Alt_Binned_IS_data["reff"][:,0,0], altgrid/1000, xerr=Alt_Binned_IS_data["reff"][:,0,1], linestyle='none', elinewidth=lw, ecolor='k', capsize=3)          
                 ax0[2,0].plot(Alt_Binned_IS_data["reff"][:,0,0], altgrid/1000, 'ok', markeredgewidth=1.5, markersize=7.5, markeredgecolor='k')     #
                 ax0[2,0].add_artist(fig2_ati)
-                ax0[2,1].axvspan(rsp_dat["reff"][1]-rsp_dat["reff_unc"][1], rsp_dat["reff"][1]+rsp_dat["reff_unc"][1], alpha=0.3, color='xkcd:fuchsia')
-                ax0[2,1].vlines(rsp_dat["reff"][1],0,10, colors='xkcd:fuchsia', linestyles='dashed',linewidth=lw)     
+                rsp_coarse_styles = [
+                    (1, "RSP sea salt/coarse", "xkcd:blue", "dashed"),
+                    (2, "RSP dust", "xkcd:orange", "dashdot"),
+                ]
+                for rsp_im, label, color, linestyle in rsp_coarse_styles:
+                    reff_value = rsp_dat["reff"][rsp_im]
+                    reff_uncertainty = rsp_dat["reff_unc"][rsp_im]
+                    if np.isfinite(reff_value):
+                        if np.isfinite(reff_uncertainty) and reff_uncertainty >= 0:
+                            ax0[2,1].axvspan(
+                                reff_value-reff_uncertainty,
+                                reff_value+reff_uncertainty,
+                                alpha=0.2,
+                                color=color,
+                            )
+                        ax0[2,1].axvline(
+                            reff_value,
+                            color=color,
+                            linestyle=linestyle,
+                            linewidth=lw,
+                            label=label,
+                        )
                 ax0[2,1].errorbar(Alt_Binned_IS_data["reff"][:,1,0], altgrid/1000, xerr=Alt_Binned_IS_data["reff"][:,1,1], linestyle='none', elinewidth=lw, ecolor='k', capsize=3) 
                 ax0[2,1].plot(Alt_Binned_IS_data["reff"][:,1,0], altgrid/1000, 'ok', markeredgewidth=1.5, markersize=7.5, markeredgecolor='k')     #
+                ax0[2,1].legend(fontsize=8, loc='best')
                 ax0[2,1].add_artist(fig2_atj)
                 ax0[2,2].axvspan(rsp_dat["veff"][0]-rsp_dat["veff_unc"][0], rsp_dat["veff"][0]+rsp_dat["veff_unc"][0], alpha=0.3, color='xkcd:fuchsia')
                 ax0[2,2].vlines(rsp_dat["veff"][0],0,10, colors='xkcd:fuchsia', linestyles='dashed',linewidth=lw)           
                 ax0[2,2].errorbar(Alt_Binned_IS_data["veff"][:,0,0], altgrid/1000, xerr=Alt_Binned_IS_data["veff"][:,0,1], linestyle='none', elinewidth=lw, ecolor='k', capsize=3)           
                 ax0[2,2].plot(Alt_Binned_IS_data["veff"][:,0,0], altgrid/1000, 'ok', markeredgewidth=1.5, markersize=7.5, markeredgecolor='k')     #
                 ax0[2,2].add_artist(fig2_atk)
-                ax0[2,3].axvspan(rsp_dat["veff"][1]-rsp_dat["veff_unc"][1], rsp_dat["veff"][1]+rsp_dat["veff_unc"][1], alpha=0.3, color='xkcd:fuchsia')
-                ax0[2,3].vlines(rsp_dat["veff"][1],0,10, colors='xkcd:fuchsia', linestyles='dashed',linewidth=lw)         
+                for rsp_im, label, color, linestyle in rsp_coarse_styles:
+                    veff_value = rsp_dat["veff"][rsp_im]
+                    veff_uncertainty = rsp_dat["veff_unc"][rsp_im]
+                    if np.isfinite(veff_value):
+                        if np.isfinite(veff_uncertainty) and veff_uncertainty >= 0:
+                            ax0[2,3].axvspan(
+                                veff_value-veff_uncertainty,
+                                veff_value+veff_uncertainty,
+                                alpha=0.2,
+                                color=color,
+                            )
+                        ax0[2,3].axvline(
+                            veff_value,
+                            color=color,
+                            linestyle=linestyle,
+                            linewidth=lw,
+                            label=label,
+                        )
                 ax0[2,3].errorbar(Alt_Binned_IS_data["veff"][:,1,0], altgrid/1000, xerr=Alt_Binned_IS_data["veff"][:,1,1], linestyle='none', elinewidth=lw, ecolor='k', capsize=3)  #         
                 ax0[2,3].plot(Alt_Binned_IS_data["veff"][:,1,0], altgrid/1000, 'ok', markeredgewidth=1.5, markersize=7.5, markeredgecolor='k')    
+                ax0[2,3].legend(fontsize=8, loc='best')
                 ax0[2,3].add_artist(fig2_atl)                
                 fig0.savefig(f"{filename_prefix}-External_Closure_opt_mphys_alt_{legid}_{ouput_filename_suffix}.png", dpi=300)
                 for panls in range(len(ax0[:,0])):

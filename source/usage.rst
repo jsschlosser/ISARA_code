@@ -235,3 +235,14 @@ External Closure
 		Falcon
 		FalconLegID
 		exit()
+
+When both RSP and HSRL observations are available within the configured
+space-time search radius, collocation selects the nearest pair whose total AOD
+agrees within an absolute tolerance of 0.04 at each shared finite wavelength
+(355 and/or 532 nm). RSP total AOD is the sum of its fine, sea-salt/coarse, and
+dust mode AODs; a wavelength with a missing component is not used for matching.
+RSP candidates must also pass the existing normalized-cost filter. If no pair
+meets the AOD criterion for an in-situ sample, the original space-time matches
+are retained as a fallback. Vertical-profile figures show RSP fine,
+sea-salt/coarse, and dust effective-radius and effective-variance references;
+sea-salt/coarse and dust share the coarse-mode subplots.

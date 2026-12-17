@@ -49,6 +49,7 @@ def Run(dNdlnRpg,dAdlnRpg,dVdlnRpg,rri,iri,rho,LUT,shape_dist,wvl,kys,kys_sizes)
 	output_data['amb_back_coef_Mm-1.sr-1'] = np.full((n_modes,n_wvl,n_data),np.nan)
 	output_data['amb_lidar_ratio_sr'] = np.full((n_modes,n_wvl,n_data),np.nan)
 	output_data['amb_LDR_unitless'] = np.full((n_modes,n_wvl,n_data),np.nan)
+	ldr_back_coef = np.zeros((n_modes,n_wvl,n_data))
 	i_mode = 0
 	for mode in LUT:
 		dndlnr = dNdlnRpg.copy()
@@ -98,10 +99,21 @@ def Run(dNdlnRpg,dAdlnRpg,dVdlnRpg,rri,iri,rho,LUT,shape_dist,wvl,kys,kys_sizes)
 				output_data['amb_asym_unitless'][i_mode,iw,:] = np.nansum(arrstack,axis=0)
 				arrstack = np.stack((output_data['amb_back_coef_Mm-1.sr-1'][i_mode,iw,:],Results['backscattering_coefficient'] * shape_dist[mode][ishape]))
 				output_data['amb_back_coef_Mm-1.sr-1'][i_mode,iw,:] = np.nansum(arrstack,axis=0)
-				arrstack = np.stack((output_data['amb_LDR_unitless'][i_mode,iw,:], Results['ldr'] * shape_dist[mode][ishape] * Results['backscattering_coefficient']))
+				ldr = np.asarray(Results['ldr'])
+				ldr_backscatter = Results['backscattering_coefficient'] * shape_dist[mode][ishape]
+				ldr_valid = np.isfinite(ldr) & (ldr != 0) & np.isfinite(ldr_backscatter)
+				ldr_weight = np.where(ldr_valid, ldr_backscatter, 0)
+				ldr_numerator = np.where(ldr_valid, ldr * ldr_backscatter, 0)
+				arrstack = np.stack((output_data['amb_LDR_unitless'][i_mode,iw,:],ldr_numerator))
 				output_data['amb_LDR_unitless'][i_mode,iw,:] = np.nansum(arrstack,axis=0)
+				ldr_back_coef[i_mode,iw,:] += ldr_weight
 				ishape += 1
-			output_data['amb_LDR_unitless'][i_mode,iw,:] /= output_data['amb_back_coef_Mm-1.sr-1'][i_mode,iw,:]
+			output_data['amb_LDR_unitless'][i_mode,iw,:] = np.divide(
+				output_data['amb_LDR_unitless'][i_mode,iw,:],
+				ldr_back_coef[i_mode,iw,:],
+				out=np.full(n_data, np.nan),
+				where=ldr_back_coef[i_mode,iw,:] != 0,
+			)
 			output_data['amb_asym_unitless'][i_mode,iw,:] /= output_data['amb_sca_coef_Mm-1'][i_mode,iw,:]
 			output_data['amb_ssa_unitless'][i_mode,iw,:] = output_data['amb_sca_coef_Mm-1'][i_mode,iw,:] / output_data['amb_ext_coef_Mm-1'][i_mode,iw,:]
 			output_data['amb_lidar_ratio_sr'][i_mode,iw,:] = output_data['amb_ext_coef_Mm-1'][i_mode,iw,:] / output_data['amb_back_coef_Mm-1.sr-1'][i_mode,iw,:]
