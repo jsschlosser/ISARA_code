@@ -894,6 +894,9 @@ def Run(config_path=None):
 
                     im = ax2.scatter(x,y,ms,a/1000,cmap=plt.get_cmap('jet',10),zorder=2)
                     ax2.plot(ytks,ytks,'--',color='xkcd:fuchsia',zorder=3,lw=1.5)      
+                    Stats_Code.AddRegressionConfidenceBand(
+                        ax2, x, y, show_legend=True
+                    )
                     ax2.set_ylabel(f"{instlbls[key3]} {lbls[key3]}", fontsize=fs) # set xaxis label 
                     ax2.set_xlabel(f"ISARA {lbls[key3]}", fontsize=fs) # set yaxis label   
                     ax2.set_ylim(xymin,xymax) # cut y-axis off at zero   
@@ -985,6 +988,14 @@ def Run(config_path=None):
                         zordr+=1
                         ax2[j1,j2].plot(x,y,marker=PLT_shapes[j0], color=PLT_colors[j0], linestyle='none', markeredgewidth=1.5, markersize=7.5, markeredgecolor='k', zorder=zordr)  
                         j0 += 1
+                    fit_color = gry if cntlmt == 0 else PLT_colors[1]
+                    Stats_Code.AddRegressionConfidenceBand(
+                        ax2[j1,j2],
+                        x,
+                        y,
+                        color=fit_color,
+                        show_legend=j1 == 0 and j2 == 0 and cntlmt == CNT_LMT[0],
+                    )
                 ax2[j1,j2].plot(ytks,ytks,'--',color='xkcd:fuchsia',lw=1.5,zorder=zordr)     
                 ax2[j1,j2].set_ylabel(f"{instlbls[key3]} {lbls[key3]}", fontsize=fs) # set xaxis label 
                 ax2[j1,j2].set_xlabel(f"ISARA {lbls[key3]}", fontsize=fs) # set yaxis label   

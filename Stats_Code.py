@@ -8,6 +8,54 @@ from libpysal.weights import lat2W
 from esda.moran import Moran
 from libpysal.weights import W
 
+def RegressionConfidenceBand(x, y, confidence=0.95, points=200):
+	"""Return a two-sided confidence band for the fitted mean of y versus x."""
+	x = np.asarray(x, dtype=float).reshape(-1)
+	y = np.asarray(y, dtype=float).reshape(-1)
+	if x.size != y.size:
+		raise ValueError("x and y must contain the same number of observations.")
+	if not 0 < confidence < 1:
+		raise ValueError("confidence must be between 0 and 1.")
+	valid = np.isfinite(x) & np.isfinite(y)
+	x = x[valid]
+	y = y[valid]
+	if x.size < 3 or np.min(x) == np.max(x):
+		return None
+
+	regression = st.linregress(x, y)
+	degrees_of_freedom = x.size - 2
+	residuals = y - (regression.intercept + regression.slope * x)
+	residual_standard_error = np.sqrt(np.sum(residuals**2) / degrees_of_freedom)
+	x_fit = np.linspace(np.min(x), np.max(x), points)
+	y_fit = regression.intercept + regression.slope * x_fit
+	x_centered_sum_squares = np.sum((x - np.mean(x)) ** 2)
+	standard_error = residual_standard_error * np.sqrt(
+		1 / x.size + (x_fit - np.mean(x)) ** 2 / x_centered_sum_squares
+	)
+	margin = st.t.ppf((1 + confidence) / 2, degrees_of_freedom) * standard_error
+	return x_fit, y_fit, y_fit - margin, y_fit + margin
+
+
+def AddRegressionConfidenceBand(ax, x, y, color="tab:blue", show_legend=False):
+	"""Plot a fitted linear relationship and its confidence band on an axis."""
+	band = RegressionConfidenceBand(x, y)
+	if band is None:
+		return False
+	x_fit, y_fit, lower, upper = band
+	ax.fill_between(x_fit, lower, upper, color=color, alpha=0.2, zorder=1.5)
+	ax.plot(
+		x_fit,
+		y_fit,
+		color=color,
+		linewidth=1.5,
+		zorder=2.5,
+		label="Linear fit (shaded 95% CI)" if show_legend else "_nolegend_",
+	)
+	if show_legend:
+		ax.legend(frameon=False, loc="best")
+	return True
+
+
 def Comparison(x,y,prctils):
 	"""
 	Calculate closure statistics between two measurements of the same property. This procedure filters out missing values internally and computes key statistical indicators to evaluate the agreement between two 1-D arrays.

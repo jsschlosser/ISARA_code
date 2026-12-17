@@ -842,6 +842,9 @@ def run():
    ax2[pltidx[i1,0],pltidx[i1,1]].set_xticks(ytks, xtklbls) 
    ax2[pltidx[i1,0],pltidx[i1,1]].set_yticks(ytks, ytklbls) 
    ax2[pltidx[i1,0],pltidx[i1,1]].plot(ytks,ytks,'--',color='xkcd:fuchsia',lw=lw)  
+   Stats_Code.AddRegressionConfidenceBand(
+    ax2[pltidx[i1,0],pltidx[i1,1]], x, y, show_legend=i1 == 0
+   )
   # display and save figure using the *.ict data filename
   plt.subplots_adjust(bottom=0.1, right=0.77, top=0.9)
   cax = plt.axes([0.8, 0.1, 0.055, 0.8])
@@ -913,6 +916,7 @@ def run():
    ax2[i2].set_xticks(ytks, xtklbls)
    ax2[i2].set_yticks(ytks, ytklbls)
    ax2[i2].plot(ytks,ytks,'--',color='xkcd:fuchsia',lw=1.5)   
+   Stats_Code.AddRegressionConfidenceBand(ax2[i2], x, y, show_legend=i2 == 0)
   plt.subplots_adjust(left=0.16, bottom=0.1, right=0.725, top=0.9)
   cax = plt.axes([0.775, 0.1, 0.055, 0.8])
   cbar =  plt.colorbar(im,cax=cax,cmap=cmap, norm=norm,boundaries=bounds,ticks=bounds,format='%1i')
@@ -982,6 +986,7 @@ def run():
     ax2[i2].set_xticks(ytks, xtklbls)
     ax2[i2].set_yticks(ytks, ytklbls)
     ax2[i2].plot(ytks,ytks,'--',color='xkcd:fuchsia',lw=lw)   
+    Stats_Code.AddRegressionConfidenceBand(ax2[i2], x, y, show_legend=i2 == 0)
   plt.subplots_adjust(left=0.16, bottom=0.08, right=0.725, top=0.92, wspace = 0.3, hspace = 0.3)
   cax = plt.axes([0.775, 0.08, 0.055, 0.84])
   cbar =  plt.colorbar(im,cax=cax,cmap=cmap, norm=norm,boundaries=bounds,ticks=bounds,format='%1i')
@@ -1045,6 +1050,7 @@ def run():
     ax2[i2].set_xticks(ytks, xtklbls)
     ax2[i2].set_yticks(ytks, ytklbls)
     ax2[i2].plot(ytks,ytks,'--',color='xkcd:fuchsia',lw=2)   
+    Stats_Code.AddRegressionConfidenceBand(ax2[i2], x, y, show_legend=i2 == 0)
     i2 += 1
   plt.subplots_adjust(left=0.16, bottom=0.1, right=0.72, top=0.9)
   cax = plt.axes([0.775, 0.1, 0.055, 0.8])

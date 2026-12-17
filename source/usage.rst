@@ -45,6 +45,12 @@ Environmental Setup
 Internal Closure
 ----------------
 
+The internal, synthetic and external closure 1-to-1 comparison plots show a
+fitted linear relationship with a shaded pointwise 95% confidence interval
+for the fitted mean. The dashed diagonal remains the exact 1-to-1 reference;
+the confidence band is omitted when fewer than three finite pairs or no
+variation in the x values are available.
+
 1) Perform ISARA with in-situ data:
 	.. code-block:: console
 
