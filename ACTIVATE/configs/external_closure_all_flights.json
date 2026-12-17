@@ -1,20 +1,18 @@
 {
   "data_root": "B:/ISARA_Repo/ISARA_data_files",
   "campaign": "ACTIVATE",
-  "output_subdirectory": "ExternalClosure/WorkflowValidation",
+  "output_subdirectory": "ExternalClosure/Sphere_kappa0-cri1-33",
   "primary_aircraft": "KingAir",
   "secondary_aircraft": "Falcon",
   "poi_subdirectory": "FalconLegID",
-  "spherical_ambient_subdirectory": "AmbientDataFiles/WorkflowValidation/Sphere_kappa0-cri1-33",
+  "spherical_ambient_subdirectory": "AmbientDataFiles/Sphere_kappa0-cri1-33",
   "nonspherical_ambient_subdirectories": [
-    "AmbientDataFiles/WorkflowValidation/inverse_tophat_kappa0-criSS",
-    "AmbientDataFiles/WorkflowValidation/inverse_tophat_kappa-criDust"
+    "AmbientDataFiles/inverse_tophat_kappa0-criSS",
+    "AmbientDataFiles/inverse_tophat_kappa-criDust"
   ],
   "rsp_subdirectory": "RSP",
   "hsrl_subdirectory": "HSRL",
-  "flight_dates": [
-    "20200214"
-  ],
+  "flight_dates": [],
   "spatial_separation_km": [
     5
   ],

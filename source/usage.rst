@@ -189,19 +189,23 @@ omitted:
 
 .. code-block:: console
 
-   python ISARA_Workflow.py --ambient configs/ACTIVATE/ambient_sphere_validation.json configs/ACTIVATE/ambient_inverse_tophat_seasalt_validation.json configs/ACTIVATE/ambient_inverse_tophat_dust_validation.json --external configs/ACTIVATE/external_closure_validation.json
+   python ISARA_Workflow.py --ambient ACTIVATE/configs/ambient_sphere_all_flights.json ACTIVATE/configs/ambient_inverse_tophat_seasalt_all_flights.json ACTIVATE/configs/ambient_inverse_tophat_dust_all_flights.json --external ACTIVATE/configs/external_closure_all_flights.json
 
 Each ambient JSON file defines its retrieval-name prefix, coarse-mode model,
 input and output subdirectories, and optional flight-date filter. The
 external-closure JSON file defines the three ambient-product locations, RSP,
 HSRL and periods-of-interest directories, matching tolerances and output
 directory. Set ``data_root`` to the campaign-data root; configured
-subdirectories are relative to the campaign directory. The supplied validation
-configs are limited to ACTIVATE flight 20200214 and write into separate
-``WorkflowValidation`` output directories. Copy and edit them for routine
-processing. Figures are saved without opening plot windows by default; set
-``show_figures`` to ``true`` to display them interactively. The validation
-configs do not clear or overwrite pre-existing products.
+subdirectories are relative to the campaign directory. The supplied all-flight
+configs process every retrieval file matching the configured mission and
+retrieval prefix, and every available period-of-interest date. Set
+``flight_dates`` to a list of ``YYYYMMDD`` strings to limit a run; an empty list
+means all available flights. Ambient outputs use the configured
+``AmbientDataFiles/<product>`` directories, and external-closure outputs use
+``ExternalClosure/Sphere_kappa0-cri1-33``. Output directories are not cleared,
+but files with matching names can be replaced on reruns. Figures are saved
+without opening plot windows by default; set ``show_figures`` to ``true`` to
+display them interactively.
 
 The prompt-based command sequence below is retained for historical reference.
 

@@ -4,13 +4,11 @@
   "doi": "10.5067/ASDC/SUBORBITAL/ACTIVATE/Analysis/ISARA_1",
   "retrieval_subdirectory": "Retrievals/SMPS",
   "retrieval_prefix": "-activate-large-smps",
-  "output_subdirectory": "AmbientDataFiles/WorkflowValidation/Sphere_kappa0-cri1-33",
+  "output_subdirectory": "AmbientDataFiles/Sphere_kappa0-cri1-33",
   "reference_platform": "hu25",
-  "revision": "WorkflowTest",
-  "update_description": "Config-driven workflow validation using the ACTIVATE 20200214 retrieval.",
-  "flight_dates": [
-    "20200214"
-  ],
+  "revision": "AllFlights",
+  "update_description": "Config-driven ambient retrieval for all available ACTIVATE flights.",
+  "flight_dates": [],
   "coarse_shape_distribution": false,
   "coarse_lut": "AerosolLUT_1000_100_0.355_650bins_2325CRI_ln2rKr_Twomey.dat",
   "shape_distribution_file": null,

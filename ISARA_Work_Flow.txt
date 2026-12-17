@@ -150,18 +150,20 @@ Ambient-product generation and external-closure analysis are now run from JSON
 configuration files instead of the interactive prompt sequences shown in the
 historical examples below. From the ISARA_code repository, run:
 
-    python ISARA_Workflow.py --ambient configs/ACTIVATE/ambient_sphere_validation.json configs/ACTIVATE/ambient_inverse_tophat_seasalt_validation.json configs/ACTIVATE/ambient_inverse_tophat_dust_validation.json --external configs/ACTIVATE/external_closure_validation.json
+    python ISARA_Workflow.py --ambient ACTIVATE/configs/ambient_sphere_all_flights.json ACTIVATE/configs/ambient_inverse_tophat_seasalt_all_flights.json ACTIVATE/configs/ambient_inverse_tophat_dust_all_flights.json --external ACTIVATE/configs/external_closure_all_flights.json
 
 The launcher can also prompt for the ambient and external-closure config file
 paths when run without command-line arguments. Ambient configs specify retrieval
 resolution, model assumptions, input/output paths and optional flight-date
 filters. External-closure configs specify ambient-product directories, RSP/HSRL
 and periods-of-interest paths, matching limits, output paths and optional date
-filters. data_root is the campaign-data root; campaign subdirectories are
-relative to the campaign directory unless absolute.
-Validation configs write to separate WorkflowValidation directories and are
-restricted to flight 20200214; change these configs or make copies for routine
-campaign processing. Do not clear output directories before running.
+filters. An empty flight_dates list processes all flights with matching
+retrieval files and available periods of interest; specify YYYYMMDD values to
+limit a run. data_root is the campaign-data root; campaign subdirectories are
+relative to the campaign directory unless absolute. The supplied configs are
+stored in ACTIVATE/configs, write to the configured AmbientDataFiles and
+ExternalClosure directories, and do not clear existing outputs; matching
+filenames may be replaced on reruns.
 
 The prompt-based command sequences retained below are for historical reference;
 use the launcher and configs for current ambient-product and external-closure
