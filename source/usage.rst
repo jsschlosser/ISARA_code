@@ -15,7 +15,7 @@ Copyright
 Environmental Setup
 -------------------
 
-1) Install dependencies listed in requirements.txt. This includes SizeDistMerge from https://github.com/bochens/SizeDistMerge.
+1) Install dependencies listed in requirements.txt. SizeDistMerge is maintained separately at https://github.com/bochens/SizeDistMerge; install it from its repository following that project's instructions.
 
 2) Create directory for code and data files.
 	.. code-block:: console
@@ -179,6 +179,31 @@ Synthetic Closure
 
 External Closure
 ----------------
+
+Current workflow (configuration-driven)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Generate ambient products and run external closure from the repository root.
+The launcher prompts only for configuration-file paths when arguments are
+omitted:
+
+.. code-block:: console
+
+   python ISARA_Workflow.py --ambient configs/ACTIVATE/ambient_sphere_validation.json configs/ACTIVATE/ambient_inverse_tophat_seasalt_validation.json configs/ACTIVATE/ambient_inverse_tophat_dust_validation.json --external configs/ACTIVATE/external_closure_validation.json
+
+Each ambient JSON file defines its retrieval-name prefix, coarse-mode model,
+input and output subdirectories, and optional flight-date filter. The
+external-closure JSON file defines the three ambient-product locations, RSP,
+HSRL and periods-of-interest directories, matching tolerances and output
+directory. Set ``data_root`` to the campaign-data root; configured
+subdirectories are relative to the campaign directory. The supplied validation
+configs are limited to ACTIVATE flight 20200214 and write into separate
+``WorkflowValidation`` output directories. Copy and edit them for routine
+processing. Figures are saved without opening plot windows by default; set
+``show_figures`` to ``true`` to display them interactively. The validation
+configs do not clear or overwrite pre-existing products.
+
+The prompt-based command sequence below is retained for historical reference.
 
 1) Generate ambient data files assuming coarse mode is spherical sea salt:
 	.. code-block:: console

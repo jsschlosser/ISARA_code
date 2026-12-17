@@ -1,11 +1,11 @@
 import Calculate_Ambient_Properties
 calprps = Calculate_Ambient_Properties.Run
-import LUT
+import lut as LUT
 initialize_spheres = LUT.initialize_spheres
 initialize_spheroids  = LUT.initialize_spheroids 
 import Load_Size_Dists
-import nc_Write
-ncwrite = nc_Write.cf19
+import nc_write
+ncwrite = nc_write.cf19
 import Stats_Code
 import sizedistmerge as sdm
 import itertools
@@ -13,10 +13,12 @@ import os
 import sys
 import datetime
 from datetime import datetime
+from pathlib import Path
 import h5py
 import numpy as np
+from workflow_config import filter_filenames_by_date, load_config
 
-def Run(): 
+def Run(config_path=None):
     """
     Saves a dictionary file of each of the merged data files in source directory that includes ISARA retrievals of CRI and kappa. Dictionary includes metadata for netCDF compliancy.
 
@@ -34,7 +36,81 @@ def Run():
     * ``datetime``
     * ``h5py``
     """   
-    sys.path.insert(0, os.path.abspath("../"))
+    config = load_config(
+      config_path,
+      (
+        "campaign",
+        "doi",
+        "retrieval_subdirectory",
+        "retrieval_prefix",
+        "output_subdirectory",
+        "reference_platform",
+        "revision",
+        "update_description",
+        "coarse_shape_distribution",
+        "coarse_lut",
+        "coarse_kappa",
+        "coarse_cri_wavelength_dependent",
+        "num_scattering_angles",
+        "relative_humidity_variable",
+        "coarse_probe",
+        "aps_inlet_correction",
+      ),
+      "ambient-products",
+    )
+    data_root = config["_data_root"]
+    camp_name = config["campaign"]
+    camp_name_lower = camp_name.lower()
+    prodDOI = config["doi"]
+    retrieval_directory = config["retrieval_subdirectory"]
+    output_directory = config["output_subdirectory"]
+    reference_platform = config["reference_platform"]
+    revision_number = config["revision"]
+    update_info = config["update_description"]
+    coarse_shape_distribution = "yes" if config["coarse_shape_distribution"] else "no"
+    LUT_c = config["coarse_lut"]
+    shap_dist = config.get("shape_distribution_file")
+    kapc = float(config["coarse_kappa"])
+    coarse_wvl_dep_flag = (
+      "yes" if config["coarse_cri_wavelength_dependent"] else "no"
+    )
+    if coarse_wvl_dep_flag != "yes":
+      rric = float(config["coarse_rri"])
+      iric = float(config["coarse_iri"])
+    num_theta = int(config["num_scattering_angles"])
+    RH_name = config["relative_humidity_variable"]
+    coarse_probe = config["coarse_probe"]
+    coarsemode = "yes" if coarse_probe["enabled"] else "no"
+    coarsemode_keynames = [name.strip() for name in coarse_probe.get("instruments", [])]
+    UBcutoff = float(coarse_probe.get("upper_size_um", 20))
+    LBcutoff = float(coarse_probe.get("lower_size_um", 1))
+    inlet_correction = config["aps_inlet_correction"]
+    APS_inlet_correction = "yes" if inlet_correction["enabled"] else "no"
+    inlet_correction_params = inlet_correction.get("parameters") or {}
+    if APS_inlet_correction == "yes":
+      required_params = ("base", "maximum", "xhalf", "rate")
+      missing_params = [key for key in required_params if key not in inlet_correction_params]
+      if missing_params:
+        raise ValueError(
+          "APS inlet-correction parameters are missing: " + ", ".join(missing_params)
+        )
+    if coarse_shape_distribution == "yes" and not shap_dist:
+      raise ValueError(
+        "'shape_distribution_file' is required when 'coarse_shape_distribution' is true."
+      )
+    if coarse_shape_distribution == "no" and not all(
+      key in config for key in ("coarse_rri", "coarse_iri")
+    ):
+      raise ValueError(
+        "'coarse_rri' and 'coarse_iri' are required for wavelength-independent CRI."
+      )
+
+    campaign_dir = data_root / camp_name
+    retrieval_dir = campaign_dir / retrieval_directory
+    if not retrieval_dir.is_dir():
+      raise FileNotFoundError(f"Retrieval input directory does not exist: {retrieval_dir}")
+    output_dir = campaign_dir / output_directory
+    output_dir.mkdir(parents=True, exist_ok=True)
 
     def APS_correction(sd_aps, dpg_aps, rho_aps,correction_params):
       # Ensure inputs are numpy arrays
@@ -127,53 +203,23 @@ def Run():
     #wvl = np.arange(355,1065,10).reshape(-1) 
     wvl = np.array([355, 400, 450, 532, 550, 555, 660, 700, 750, 1064])
     num_wvl = len(wvl)
-    camp_name = input("Enter the campaign name in upper case (e.g., ARCSIX): ") 
-    prodDOI = input("Enter the DOI for this data repository: ")  
-    camp_name_lower = camp_name.lower()
-    resolution = input("Enter the temporal resolution of interest in seconds (e.g., 30): ") 
-    data_directory = input("Enter the name of the directory that contains\nISARA retrieval dictionaries (e.g., 30s): ")
-    output_directory = input("Enter the name of the directory where the output files are to be stored: ")
-    reference_platform = input("Enter the platform of interest (e.g., cirpas-to or MARINA-TOWER): ") 
-    revision_number = input("Enter the revision number (e.g., A, B, 0, 1): ")
-    update_info = input("Enter description of revision history or leave empty if first revision: ")
-    coarse_shape_distribution  = input("Prescribe shape distribution (yes or no)? ")
-    if coarse_shape_distribution == "no":
-      LUT_c = input("Enter name of coarse-mode particle LUT file\n(e.g., AerosolLUT_1000_100_0.355_650bins_2325CRI_ln2rKr_Twomey.dat): ")
-    else:
-      shap_dist = input("Enter .csv filename with the shape distribution: ")
-      LUT_c = input("Enter directory with the LUT files\n(e.g., KERNEL_n22k16_181_123): ")  
-
-    kapc = float(input("Enter coarse-mode particle kappa (e.g., 0.1): "))
-    coarse_wvl_dep_flag = input("Is the coarse-mode CRI wavelength dependant (yes or no)?: ")
-    if coarse_wvl_dep_flag == 'yes':
-      RRIc,IRIc = genCRI(wvl)
+    if coarse_wvl_dep_flag == "yes":
+      RRIc, IRIc = genCRI(wvl)
       rric = RRIc
       iric = IRIc
-    else:
-      rric = float(input("Set coarse-mode RRI (e.g., 1.52): "))
-      iric = float(input("Set coarse-mode IRI (e.g., 10**(-8)): "))
-      ##rric = 1.52
-      ##iric = 10**(-8)               
-      #if LUT_c=='sphere':
-        #rric = 1.33
-        #iric = 0 
-      #else:
-        #rric = 1.52
-        #iric = 10**(-8)         
-    num_theta = int(input("Enter number of scattering angles from 0 to 180: "))
-    RH_name = input("Enter the short name of the variable representing ambient relative humidity in source data file: ") 
-    coarsemode = input("Is there a probe used for coarse-mode aerosol (yes or no)? ")
     if coarsemode == "yes":
-      coarsemode_keynames = input(f"Enter the instrument name(s) for coarse mode data separated by comma (e.g., CAS,FCDP,CDP): ").split(',')
-      UBcutoff = float(input(f"Enter the upper bound of particle sizes\nfor coarse-mode data in um (e.g., 20): "))
-      LBcutoff = float(input(f"Enter the lower bound of particle sizes\nfor coarse-mode data in um (e.g., 3): "))
       dpg_coarse = {}
       dpu_coarse = {}
       dpl_coarse = {}
       coarse_bins = {}
       for coarse_keyname in coarsemode_keynames:
-        ifn = [f for f in os.listdir(f'../ISARA_data_files/{camp_name}/SDBinInfo/') if f.__contains__(coarse_keyname)]
-        dpData = Load_Size_Dists.Load(f'../ISARA_data_files/{camp_name}/SDBinInfo/{ifn[0]}')
+        bin_info_dir = campaign_dir / "SDBinInfo"
+        ifn = [f for f in os.listdir(bin_info_dir) if coarse_keyname in f]
+        if not ifn:
+          raise FileNotFoundError(
+            f"No size-bin metadata file for coarse-mode instrument {coarse_keyname!r} in {bin_info_dir}"
+          )
+        dpData = Load_Size_Dists.Load(str(bin_info_dir / ifn[0]))
         dpg_coarse0 = grab_data(dpData,"Mid Points")
         dpu_coarse0 = grab_data(dpData,"Upper Bounds")
         dpl_coarse0 = grab_data(dpData,"Lower Bounds")
@@ -182,14 +228,6 @@ def Run():
         dpu_coarse[coarse_keyname] = dpu_coarse0
         dpl_coarse[coarse_keyname] = dpl_coarse0
         coarse_bins[coarse_keyname] = coarse_binbounds
-    APS_inlet_correction = input(f"Is there an intet efficiency correction (yes or no)? ")  
-    if APS_inlet_correction == "yes":
-      inlet_correction_params = {}
-      inlet_correction_params['base'] = float(input(f"Enter the base term: "))
-      inlet_correction_params['maximum'] = float(input(f"Enter the maximum term: "))
-      inlet_correction_params['xhalf'] = float(input(f"Enter the xhalf term: "))
-      inlet_correction_params['rate'] = float(input(f"Enter the rate term: "))
-
     mode = ["Nucl","Accu","Coarse"]
     mode_sizes = {}
     # These intervals are disjoint because bulk products sum mode contributions.
@@ -216,9 +254,29 @@ def Run():
     bulk_bounds[bulk_names[2]] = np.array([0,1])
     bulk_bounds[bulk_names[3]] = np.array([1])
     bulk_bounds[bulk_names[4]] = np.array([2])
-    inputput_filename_suffix = f'{camp_name_lower}-mrg{resolution}_{reference_platform}'
+    inputput_filename_suffix = (
+      f'{camp_name_lower}-mrg{config["retrieval_prefix"]}_{reference_platform}'
+    )
+    resolution = config.get(
+      "time_coverage_resolution",
+      config["retrieval_prefix"],
+    )
     output_filename_suffix = f'{camp_name_lower}-ISARAProducts-{reference_platform}'
-    insitu_Filename =  [f for f in os.listdir(f'../ISARA_data_files/{camp_name}/Retrievals/{data_directory}') if (f.startswith(inputput_filename_suffix)&f.endswith('.npy')&np.logical_not(f.endswith('_DataRetrievals.npy')))]
+    insitu_Filename = [
+      f for f in os.listdir(retrieval_dir)
+      if f.startswith(inputput_filename_suffix)
+      and f.endswith(".npy")
+      and not f.endswith("_DataRetrievals.npy")
+    ]
+    insitu_Filename = filter_filenames_by_date(
+      insitu_Filename,
+      config.get("flight_dates", []),
+    )
+    if not insitu_Filename:
+      raise FileNotFoundError(
+        f"No retrieval files matched prefix {inputput_filename_suffix!r} "
+        f"and configured dates in {retrieval_dir}"
+      )
     LUT_output_variables_fine = {}
     fine_shap_dist_ary = np.array([1])
     if (coarse_shape_distribution == "no"):
@@ -226,21 +284,39 @@ def Run():
       LUT_file_num = 0
       coarse_shap_dist_ary = np.array([1])
       if LUT_c.__contains__("_Twomey"):
-        LUT_output_variables_coarse[LUT_file_num] = initialize_spheres(f'../ISARA_data_files/LUT_data/{LUT_c}')
+        LUT_output_variables_coarse[LUT_file_num] = initialize_spheres(str(data_root / "LUT_data" / LUT_c))
         LUT_output_variables_fine[LUT_file_num] = LUT_output_variables_coarse[LUT_file_num]
         LUT_f = LUT_c
       else:
-        LUT_output_variables_coarse[LUT_file_num] = initialize_spheroids(f'../ISARA_data_files/LUT_data/{LUT_c}')
-        pathsplit = LUT_c.split("/")
-        LUT_f = np.squeeze([f for f in os.listdir(f'../ISARA_data_files/LUT_data/{pathsplit[0]}') if f.__contains__("1.000")])
-        LUT_output_variables_fine[LUT_file_num] = initialize_spheroids(f'../ISARA_data_files/LUT_data/{pathsplit[0]}/{LUT_f}')   
+        coarse_lut_dir = data_root / "LUT_data" / LUT_c
+        if not coarse_lut_dir.is_dir():
+          raise FileNotFoundError(f"Coarse-mode LUT directory does not exist: {coarse_lut_dir}")
+        LUT_output_variables_coarse[LUT_file_num] = initialize_spheroids(str(coarse_lut_dir))
+        pathsplit = Path(LUT_c).parts
+        fine_lut_dir = data_root / "LUT_data" / pathsplit[0]
+        fine_lut_files = [f for f in os.listdir(fine_lut_dir) if "1.000" in f]
+        if len(fine_lut_files) != 1:
+          raise FileNotFoundError(
+            f"Expected one fine-mode LUT containing '1.000' in {fine_lut_dir}; "
+            f"found {len(fine_lut_files)}."
+          )
+        LUT_f = fine_lut_files[0]
+        LUT_output_variables_fine[LUT_file_num] = initialize_spheroids(str(fine_lut_dir / LUT_f))
     else:
-      coarse_shap_dist_ary = np.genfromtxt(f'../ISARA_data_files/ShapeDistributions/{shap_dist}.csv', delimiter=', ', skip_header=1)
+      shape_distribution_path = data_root / "ShapeDistributions" / str(shap_dist)
+      if shape_distribution_path.suffix.lower() != ".csv":
+        shape_distribution_path = shape_distribution_path.with_suffix(".csv")
+      if not shape_distribution_path.is_file():
+        raise FileNotFoundError(f"Shape-distribution file does not exist: {shape_distribution_path}")
+      coarse_shap_dist_ary = np.genfromtxt(shape_distribution_path, delimiter=', ', skip_header=1)
       coarse_shap_dist_ary = coarse_shap_dist_ary[:,1].astype(float)
       LUT_output_variables_coarse = {}
       LUT_file_num = 0
-      for f in os.listdir(f'../ISARA_data_files/LUT_data/{LUT_c}'):
-        LUT_output_variables_coarse[LUT_file_num] = initialize_spheroids(f'../ISARA_data_files/LUT_data/{LUT_c}/{f}')
+      coarse_lut_dir = data_root / "LUT_data" / LUT_c
+      if not coarse_lut_dir.is_dir():
+        raise FileNotFoundError(f"Coarse-mode LUT directory does not exist: {coarse_lut_dir}")
+      for f in os.listdir(coarse_lut_dir):
+        LUT_output_variables_coarse[LUT_file_num] = initialize_spheroids(str(coarse_lut_dir / f))
         if f.__contains__("1.000"):
           LUT_f = f
           LUT_output_variables_fine[0] = LUT_output_variables_coarse[LUT_file_num]
@@ -249,7 +325,7 @@ def Run():
     for f in insitu_Filename:
       print(f)
       flight_number = np.array(f.split("_"))[-2]
-      OP_Dictionary= dict_reconfig(np.load(f"../ISARA_data_files/{camp_name}/Retrievals/{data_directory}/{f}",allow_pickle='TRUE')) 
+      OP_Dictionary= dict_reconfig(np.load(retrieval_dir / f,allow_pickle='TRUE'))
 
       for key in OP_Dictionary['VariableAttributes'].keys():
         if 'units' in OP_Dictionary['VariableAttributes'][key].keys():
@@ -1036,7 +1112,7 @@ def Run():
 
           
           if flight_number.startswith("L"):
-            Output_Filename = f"../ISARA_data_files/{camp_name}/{output_directory}/{output_filename_suffix}_Analysis_{Date}_R{revision_number}_{flight_number}.nc"      
+              Output_Filename = output_dir / f"{output_filename_suffix}_Analysis_{Date}_R{revision_number}_{flight_number}.nc"
           else:   
-            Output_Filename = f"../ISARA_data_files/{camp_name}/{output_directory}/{output_filename_suffix}_Analysis_{Date}_R{revision_number}.nc"       
-          ncwrite(Output_Filename, OP_Dictionary, dims, GlobParams) 
+              Output_Filename = output_dir / f"{output_filename_suffix}_Analysis_{Date}_R{revision_number}.nc"
+          ncwrite(str(Output_Filename), OP_Dictionary, dims, GlobParams)

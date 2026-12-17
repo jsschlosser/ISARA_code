@@ -8,6 +8,8 @@ import itertools
 import os
 import sys
 from datetime import datetime
+from pathlib import Path
+from workflow_config import filter_filenames_by_date, load_config
 import matplotlib as mpl
 import matplotlib.pyplot as plt 
 from matplotlib.ticker import MaxNLocator
@@ -24,7 +26,7 @@ from mpl_toolkits import mplot3d
 from mpl_toolkits.mplot3d import Axes3D
 from pylab import rcParams
 
-def Run():
+def Run(config_path=None):
     """
     Performs consistency analyses on every file in a directory given a set of user inputs.   
 
@@ -44,19 +46,74 @@ def Run():
     * ``pylab``
 
     """ 
-    camp_name = input("Enter the campaign name in upper case (e.g., ARCSIX): ") 
-    nonsphere_type = input("Enter the (LDR>0.08 & LR <35) coarse-mode nonsphere assumption: ") #LDR>0.08 & LR <35
-    nonsphere_type2 = input("Enter the (LDR>0.08 & LR >35) coarse-mode nonsphere assumption: ") #LDR>0.08 & LR >35
-    out_directory_name = input("Enter the output directory: ") 
-    PrimaryAircraft = input("Enter the primary platform ID (e.g., KingAir): ") #'KingAir'
-    SecondaryAircraft = input("Enter the secondary platform ID (e.g., Falcon): ") #'Falcon'  
-    POI_files = input("Enter name of the directory conatining the\n periods of interest (e.g., KingAir_flightdata): ")
+    config = load_config(
+        config_path,
+        (
+            "campaign",
+            "output_subdirectory",
+            "primary_aircraft",
+            "secondary_aircraft",
+            "poi_subdirectory",
+            "spherical_ambient_subdirectory",
+            "nonspherical_ambient_subdirectories",
+            "rsp_subdirectory",
+            "hsrl_subdirectory",
+            "spatial_separation_km",
+            "time_separation_minutes",
+            "aod_agreement_tolerance",
+        ),
+        "external-closure",
+    )
+    camp_name = config["campaign"]
+    out_directory_name = config["output_subdirectory"]
+    PrimaryAircraft = config["primary_aircraft"]
+    SecondaryAircraft = config["secondary_aircraft"]
+    POI_files = config["poi_subdirectory"]
+    campaign_dir = config["_data_root"] / camp_name
+    poi_dir = campaign_dir / POI_files
+    spherical_ambient_dir = campaign_dir / config["spherical_ambient_subdirectory"]
+    nonspherical_dirs = [
+        campaign_dir / subdirectory
+        for subdirectory in config["nonspherical_ambient_subdirectories"]
+    ]
+    if len(nonspherical_dirs) != 2:
+        raise ValueError(
+            "'nonspherical_ambient_subdirectories' must contain exactly two directories."
+        )
+    nonsphere_type, nonsphere_type2 = config["nonspherical_ambient_subdirectories"]
+    rsp_dir = campaign_dir / config["rsp_subdirectory"]
+    hsrl_dir = campaign_dir / config["hsrl_subdirectory"]
+    output_dir = campaign_dir / out_directory_name
+    output_dir.mkdir(parents=True, exist_ok=True)
+    for required_dir in (
+        poi_dir,
+        spherical_ambient_dir,
+        *nonspherical_dirs,
+        rsp_dir,
+        hsrl_dir,
+    ):
+        if not required_dir.is_dir():
+            raise FileNotFoundError(f"Required external-closure input directory does not exist: {required_dir}")
+    spatial_separation = np.asarray(config["spatial_separation_km"])
+    time_separation = np.asarray(config["time_separation_minutes"])
+    if (
+        spatial_separation.size == 0
+        or time_separation.size == 0
+        or not np.all(np.isfinite(spatial_separation))
+        or not np.all(np.isfinite(time_separation))
+        or np.any(spatial_separation < 0)
+        or np.any(time_separation < 0)
+    ):
+        raise ValueError("Spatial and time separation limits must be non-empty, finite, and non-negative.")
+    aod_agreement_tolerance = float(config["aod_agreement_tolerance"])
+    flight_dates = config.get("flight_dates", [])
+    show_figures = bool(config.get("show_figures", False))
     
 
     #additional_spatial_separation_constraint = np.arange(3,18,3) #km
     #additional_time_separation_constraint = np.arange(3,33,3) #min
-    additional_time_separation_constraint = np.array([6]) #min
-    additional_spatial_separation_constraint = np.array([5]) #km
+    additional_time_separation_constraint = time_separation #min
+    additional_spatial_separation_constraint = spatial_separation #km
     CNT_LMT = np.array([0,2])   
 
     bns = {}
@@ -133,7 +190,7 @@ def Run():
                             "RH":"Relative_Humidity_Ambient_BUCHOLTZ",
                             "ssa_m":"SSA_amb_550nm_ZIEMBA"
                             }
-        G = open(f'../ISARA_data_files/{camp_name}/{POI_files}/SpiralProfiles_{camp_name}.csv', 'r') # open .csv    SpiralProfiles_{camp_name}.csv
+        G = open(poi_dir / f'SpiralProfiles_{camp_name}.csv', 'r') # open .csv    SpiralProfiles_{camp_name}.csv
         g = G.read().splitlines() # read .csv 
         hdrs = g[0].split(",") # define headers
         format_string = "%m/%d/%Y %H:%M:%S"
@@ -172,10 +229,18 @@ def Run():
                             "ssa_m":"SSA_amb_550nm_ZIEMBA"
                             }
         LegID_dictionary = {}
-        for POI_file in os.listdir(f'../ISARA_data_files/{camp_name}/{POI_files}/'):
-            G = Import_ICARTT.imp(f'../ISARA_data_files/{camp_name}/{POI_files}/{POI_file}',2)
+        for POI_file in filter_filenames_by_date(os.listdir(poi_dir), flight_dates):
+            G = Import_ICARTT.imp(str(poi_dir / POI_file), 2)
             kystr = str(int(G["Date_YYYYMMDD"][0]))
             LegID_dictionary[kystr] = G
+    LegID_dictionary = {
+        date: leg_data for date, leg_data in LegID_dictionary.items()
+        if not flight_dates or any(str(flight_date) in date for flight_date in flight_dates)
+    }
+    if not LegID_dictionary:
+        raise FileNotFoundError(
+            f"No periods of interest matched configured flight dates {flight_dates!r} in {poi_dir}"
+        )
     prctile = [0,50,68,95,100]  
 
     sys.path.insert(0, os.path.abspath("../"))  
@@ -192,52 +257,63 @@ def Run():
             for datstr in LegID_dictionary:
                 #a = g[i1].split(",") # split string into array and define as number array
                 #datstr = str(a[0])
-                RSP_Filename =  [f for f in os.listdir(f'../ISARA_data_files/{camp_name}/RSP') if f.__contains__(datstr)]
-                InSitu_Filename_spheres =  [f for f in os.listdir(f'../ISARA_data_files/{camp_name}/AmbientDataFiles/Sphere_kappa0-cri1-33') if (f.__contains__(datstr))]
-                InSitu_Filename_nonspheres = [f for f in os.listdir(f'../ISARA_data_files/{camp_name}/AmbientDataFiles/{nonsphere_type}') if (f.__contains__(datstr))]#InSitu_Filename_nonspheres = InSitu_Filename_spheres#
-                InSitu_Filename_nonspheres2 = [f for f in os.listdir(f'../ISARA_data_files/{camp_name}/AmbientDataFiles/{nonsphere_type2}') if (f.__contains__(datstr))]
-                Lidar_Filename = [f for f in os.listdir(f'../ISARA_data_files/{camp_name}/HSRL') if (f.__contains__(datstr))]
+                RSP_Filename = filter_filenames_by_date(os.listdir(rsp_dir), [datstr])
+                InSitu_Filename_spheres = filter_filenames_by_date(os.listdir(spherical_ambient_dir), [datstr])
+                InSitu_Filename_nonspheres = filter_filenames_by_date(os.listdir(nonspherical_dirs[0]), [datstr])
+                InSitu_Filename_nonspheres2 = filter_filenames_by_date(os.listdir(nonspherical_dirs[1]), [datstr])
+                Lidar_Filename = filter_filenames_by_date(os.listdir(hsrl_dir), [datstr])
                 if (len(InSitu_Filename_spheres) == 1) & (len(RSP_Filename) == 1) & (len(Lidar_Filename) == 1):
                     print(InSitu_Filename_spheres[0])
-                    IS1_DirFN = f'../ISARA_data_files/{camp_name}/AmbientDataFiles/Sphere_kappa0-cri1-33/{InSitu_Filename_spheres[0]}'
-                    IS2_DirFN = f'../ISARA_data_files/{camp_name}/AmbientDataFiles/{nonsphere_type}/{InSitu_Filename_nonspheres[0]}'#IS2_DirFN = IS1_DirFN #
-                    IS3_DirFN = f'../ISARA_data_files/{camp_name}/AmbientDataFiles/{nonsphere_type2}/{InSitu_Filename_nonspheres2[0]}'#IS2_DirFN = IS1_DirFN #
-                    RSP_DirFN = f'../ISARA_data_files/{camp_name}/RSP/{RSP_Filename[0]}'
-                    Lid_DirFN = f'../ISARA_data_files/{camp_name}/HSRL/{Lidar_Filename[0]}'
+                    IS1_DirFN = str(spherical_ambient_dir / InSitu_Filename_spheres[0])
+                    IS2_DirFN = str(nonspherical_dirs[0] / InSitu_Filename_nonspheres[0])
+                    IS3_DirFN = str(nonspherical_dirs[1] / InSitu_Filename_nonspheres2[0])
+                    RSP_DirFN = str(rsp_dir / RSP_Filename[0])
+                    Lid_DirFN = str(hsrl_dir / Lidar_Filename[0])
                     FN_suffix = f'{sep_dist}km_{sep_time}min_{datstr}'
                     OPdict = CaseStudy(camp_name,IS1_DirFN,IS2_DirFN,IS3_DirFN,RSP_DirFN,Lid_DirFN,FN_suffix,sep_time,sep_dist,
-                                        out_directory_name,source_key_vars,LegID_dictionary[datstr])  
+                                        out_directory_name,source_key_vars,LegID_dictionary[datstr],
+                                        aod_agreement_tolerance=aod_agreement_tolerance,
+                                        output_directory_path=output_dir)
                     if OPdict is not None:
                         output_dictionary[f'{sep_dist}km-{sep_time}min'][f"{datstr}"] = OPdict['data']
                         stdv_dictionary[f'{sep_dist}km-{sep_time}min'][f"{datstr}"] = OPdict['sigma']  
                 elif (len(InSitu_Filename_spheres) >1) & (len(RSP_Filename) == 1) & (len(Lidar_Filename) == 1):
-                    RSP_DirFN = f'../ISARA_data_files/{camp_name}/RSP/{RSP_Filename[0]}'
-                    Lid_DirFN = f'../ISARA_data_files/{camp_name}/HSRL/{Lidar_Filename[0]}'
+                    RSP_DirFN = str(rsp_dir / RSP_Filename[0])
+                    Lid_DirFN = str(hsrl_dir / Lidar_Filename[0])
                     for ifn in range(len(InSitu_Filename_spheres)):
                         print(InSitu_Filename_spheres[ifn])
-                        IS1_DirFN = f'../ISARA_data_files/{camp_name}/AmbientDataFiles/Sphere_kappa0-cri1-33/{InSitu_Filename_spheres[ifn]}'
-                        IS2_DirFN = f'../ISARA_data_files/{camp_name}/AmbientDataFiles/{nonsphere_type}/{InSitu_Filename_nonspheres[ifn]}'#IS2_DirFN = IS1_DirFN #
-                        IS3_DirFN = f'../ISARA_data_files/{camp_name}/AmbientDataFiles/{nonsphere_type2}/{InSitu_Filename_nonspheres2[ifn]}'#IS2_DirFN = IS1_DirFN #
+                        IS1_DirFN = str(spherical_ambient_dir / InSitu_Filename_spheres[ifn])
+                        IS2_DirFN = str(nonspherical_dirs[0] / InSitu_Filename_nonspheres[ifn])
+                        IS3_DirFN = str(nonspherical_dirs[1] / InSitu_Filename_nonspheres2[ifn])
                         FN_suffix = f'{sep_dist}km_{sep_time}min_{datstr}_{ifn}'
                         OPdict = CaseStudy(camp_name,IS1_DirFN,IS2_DirFN,IS3_DirFN,RSP_DirFN,Lid_DirFN,FN_suffix,sep_time,sep_dist,
-                                            out_directory_name,source_key_vars,LegID_dictionary[datstr]) 
+                                            out_directory_name,source_key_vars,LegID_dictionary[datstr],
+                                            aod_agreement_tolerance=aod_agreement_tolerance,
+                                            output_directory_path=output_dir)
                         if OPdict is not None: 
                             output_dictionary[f'{sep_dist}km-{sep_time}min'][f"{datstr}L{ifn}"] = OPdict['data']
                             stdv_dictionary[f'{sep_dist}km-{sep_time}min'][f"{datstr}L{ifn}"] = OPdict['sigma']            
                 elif (len(InSitu_Filename_spheres) >1) & (len(RSP_Filename) == 1) & (len(Lidar_Filename) >1):
-                    RSP_DirFN = f'../ISARA_data_files/{camp_name}/RSP/{RSP_Filename[0]}'
+                    RSP_DirFN = str(rsp_dir / RSP_Filename[0])
                     for ifn in range(len(InSitu_Filename_spheres)):
                         print(InSitu_Filename_spheres[ifn])  
-                        Lid_DirFN = f'../ISARA_data_files/{camp_name}/HSRL/{Lidar_Filename[ifn]}'
-                        IS1_DirFN = f'../ISARA_data_files/{camp_name}/AmbientDataFiles/Sphere_kappa0-cri1-33/{InSitu_Filename_spheres[ifn]}'
-                        IS2_DirFN = f'../ISARA_data_files/{camp_name}/AmbientDataFiles/{nonsphere_type}/{InSitu_Filename_nonspheres[ifn]}'#IS2_DirFN = IS1_DirFN #
-                        IS3_DirFN = f'../ISARA_data_files/{camp_name}/AmbientDataFiles/{nonsphere_type2}/{InSitu_Filename_nonspheres2[ifn]}'#IS2_DirFN = IS1_DirFN #
+                        Lid_DirFN = str(hsrl_dir / Lidar_Filename[ifn])
+                        IS1_DirFN = str(spherical_ambient_dir / InSitu_Filename_spheres[ifn])
+                        IS2_DirFN = str(nonspherical_dirs[0] / InSitu_Filename_nonspheres[ifn])
+                        IS3_DirFN = str(nonspherical_dirs[1] / InSitu_Filename_nonspheres2[ifn])
                         FN_suffix = f'{sep_dist}km_{sep_time}min_{datstr}_L{ifn}'
                         OPdict = CaseStudy(camp_name,IS1_DirFN,IS2_DirFN,IS3_DirFN,RSP_DirFN,Lid_DirFN,FN_suffix,sep_time,sep_dist,
-                                            out_directory_name,source_key_vars,LegID_dictionary[datstr])  
+                                            out_directory_name,source_key_vars,LegID_dictionary[datstr],
+                                            aod_agreement_tolerance=aod_agreement_tolerance,
+                                            output_directory_path=output_dir)
                         if OPdict is not None:
                             output_dictionary[f'{sep_dist}km-{sep_time}min'][f"{datstr}L{ifn}"] = OPdict['data']
                             stdv_dictionary[f'{sep_dist}km-{sep_time}min'][f"{datstr}L{ifn}"] = OPdict['sigma']       
+            if not output_dictionary[f'{sep_dist}km-{sep_time}min']:
+                raise RuntimeError(
+                    f"No collocations were produced for {camp_name} {datstr}; "
+                    "check that configured ambient, RSP, and HSRL files match."
+                )
             VertStats = {}
             VertStats['extaltstats'] = {}
             VertStats['bscaltstats'] = {}
@@ -308,7 +384,7 @@ def Run():
             VertData['aircraft_altitude_m'] = None
             #VertData['aircraft_horizontal_separation_m'] = None  
             countflg = {}
-            filename_prefix =  f"../ISARA_data_files/{camp_name}/{out_directory_name}/{camp_name}"
+            filename_prefix = str(output_dir / camp_name)
             for cntlmt in CNT_LMT:
                 countflg[cntlmt] = np.where((VertStats['naltstats'][:,-1]>cntlmt))[0]    
                 nstats_trim = VertStats['naltstats']
@@ -387,7 +463,7 @@ def Run():
                           np.savetxt(f, str_data, delimiter=', ', fmt='%s', header=colnames)    #  
                     
 
-            wvls = None     
+            wvls = set()
             for key in output_dictionary[f'{sep_dist}km-{sep_time}min']:
                 #if len(output_dictionary[f'{sep_dist}km-{sep_time}min'][key]['vertical']['Collocated_optical_N_legstats'][np.where(np.logical_not(np.isnan(output_dictionary[f'{sep_dist}km-{sep_time}min'][key]['vertical']['Collocated_optical_N_legstats'])))[0]])>0:
                 for key2 in VertData:
@@ -397,13 +473,13 @@ def Run():
                             keywvl = int(ksplit[4])
                             keyname = '_'.join(np.hstack([ksplit[0:4],ksplit[-1]]).astype(str))
                             VertData[key2] = output_dictionary[f'{sep_dist}km-{sep_time}min'][key]['vertical'][keyname][keywvl]
-                            wvls = keywvl 
+                            wvls.add(keywvl)
                         elif key2.__contains__('_lr_')|key2.__contains__('_ldr_'):
                             ksplit = key2.split('_')
                             keywvl = int(ksplit[3])
                             keyname = '_'.join(np.hstack([ksplit[0:3],ksplit[-1]]).astype(str))
                             VertData[key2] = output_dictionary[f'{sep_dist}km-{sep_time}min'][key]['vertical'][keyname][keywvl]
-                            wvls = keywvl                           
+                            wvls.add(keywvl)
                         else:
                             VertData[key2] = output_dictionary[f'{sep_dist}km-{sep_time}min'][key]['vertical'][key2] 
                     else:
@@ -412,13 +488,13 @@ def Run():
                             keywvl = int(ksplit[4])
                             keyname = '_'.join(np.hstack([ksplit[0:4],ksplit[-1]]).astype(str))
                             VertData[key2] = np.vstack((VertData[key2],output_dictionary[f'{sep_dist}km-{sep_time}min'][key]['vertical'][keyname][keywvl]))
-                            wvls = np.hstack((wvls,keywvl))
+                            wvls.add(keywvl)
                         elif key2.__contains__('_lr_')|key2.__contains__('_ldr_'):
                             ksplit = key2.split('_')
                             keywvl = int(ksplit[3])
                             keyname = '_'.join(np.hstack([ksplit[0:3],ksplit[-1]]).astype(str))
                             VertData[key2] = np.vstack((VertData[key2],output_dictionary[f'{sep_dist}km-{sep_time}min'][key]['vertical'][keyname][keywvl]))
-                            wvls = np.hstack((wvls,keywvl))                            
+                            wvls.add(keywvl)
                         else:
                             VertData[key2] = np.vstack((VertData[key2],output_dictionary[f'{sep_dist}km-{sep_time}min'][key]['vertical'][key2])) 
                 for key2 in VertStdev:
@@ -428,13 +504,13 @@ def Run():
                             keywvl = int(ksplit[4])
                             keyname = '_'.join(np.hstack([ksplit[0:4],ksplit[-1]]).astype(str))
                             VertStdev[key2] = stdv_dictionary[f'{sep_dist}km-{sep_time}min'][key]['vertical'][keyname][keywvl]
-                            wvls = keywvl 
+                            wvls.add(keywvl)
                         elif key2.__contains__('_lr_')|key2.__contains__('_ldr_'):
                             ksplit = key2.split('_')
                             keywvl = int(ksplit[3])
                             keyname = '_'.join(np.hstack([ksplit[0:3],ksplit[-1]]).astype(str))
                             VertStdev[key2] = stdv_dictionary[f'{sep_dist}km-{sep_time}min'][key]['vertical'][keyname][keywvl]
-                            wvls = keywvl 
+                            wvls.add(keywvl)
                         else:
                             VertStdev[key2] = stdv_dictionary[f'{sep_dist}km-{sep_time}min'][key]['vertical'][key2] 
                     else:
@@ -443,13 +519,13 @@ def Run():
                             keywvl = int(ksplit[4])
                             keyname = '_'.join(np.hstack([ksplit[0:4],ksplit[-1]]).astype(str))
                             VertStdev[key2] = np.vstack((VertStdev[key2],stdv_dictionary[f'{sep_dist}km-{sep_time}min'][key]['vertical'][keyname][keywvl]))
-                            wvls = np.hstack((wvls,keywvl))
+                            wvls.add(keywvl)
                         elif key2.__contains__('_lr_')|key2.__contains__('_ldr_'):
                             ksplit = key2.split('_')
                             keywvl = int(ksplit[3])
                             keyname = '_'.join(np.hstack([ksplit[0:3],ksplit[-1]]).astype(str))
                             VertStdev[key2] = np.vstack((VertStdev[key2],stdv_dictionary[f'{sep_dist}km-{sep_time}min'][key]['vertical'][keyname][keywvl]))
-                            wvls = np.hstack((wvls,keywvl))
+                            wvls.add(keywvl)
                         else:
                             VertStdev[key2] = np.vstack((VertStdev[key2],stdv_dictionary[f'{sep_dist}km-{sep_time}min'][key]['vertical'][key2]))
             VertData_trimmed = {}
@@ -852,8 +928,9 @@ def Run():
                     cbar.ax.tick_params(direction='in', length=8, width=1.5, which="major", labelsize=24)
                     cbar.set_label('Altitude (km)',labelpad=-120)#
                     plt.savefig(f"{filename_prefix}-External_Closure_{key3}_1to1_All_alt_{sep_dist}km_{sep_time}min_{cntlmt}", dpi=300)
-                    plt.show() # function to display the plot        
-                    plt.close() #       
+                    if show_figures:
+                        plt.show()
+                    plt.close()
             j1 = 0
             j2 = 0
             j0 = 0        
@@ -941,6 +1018,7 @@ def Run():
             #cbar.outline.set_linewidth(1.5)
             #cbar.set_label('Altitude (km)',labelpad=5)  
             plt.savefig(f"{filename_prefix}-External_Closure_1to1_All_alt_{sep_dist}km_{sep_time}min", dpi=300)
-            plt.show() # function to display the plot        
-            plt.close() #   
+            if show_figures:
+                plt.show()
+            plt.close()
        

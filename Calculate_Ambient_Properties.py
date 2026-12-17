@@ -1,4 +1,4 @@
-import LUT
+import lut as LUT
 run_LUT = LUT.run
 from scipy.interpolate import pchip_interpolate
 import numpy as np

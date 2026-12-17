@@ -146,6 +146,27 @@ Synthetic_Data_Closure_Study.run()
 
 ### 3 External Closure ###
 
+Ambient-product generation and external-closure analysis are now run from JSON
+configuration files instead of the interactive prompt sequences shown in the
+historical examples below. From the ISARA_code repository, run:
+
+    python ISARA_Workflow.py --ambient configs/ACTIVATE/ambient_sphere_validation.json configs/ACTIVATE/ambient_inverse_tophat_seasalt_validation.json configs/ACTIVATE/ambient_inverse_tophat_dust_validation.json --external configs/ACTIVATE/external_closure_validation.json
+
+The launcher can also prompt for the ambient and external-closure config file
+paths when run without command-line arguments. Ambient configs specify retrieval
+resolution, model assumptions, input/output paths and optional flight-date
+filters. External-closure configs specify ambient-product directories, RSP/HSRL
+and periods-of-interest paths, matching limits, output paths and optional date
+filters. data_root is the campaign-data root; campaign subdirectories are
+relative to the campaign directory unless absolute.
+Validation configs write to separate WorkflowValidation directories and are
+restricted to flight 20200214; change these configs or make copies for routine
+campaign processing. Do not clear output directories before running.
+
+The prompt-based command sequences retained below are for historical reference;
+use the launcher and configs for current ambient-product and external-closure
+runs.
+
 #3.1 Generate ambient data files assuming coarse mode is spherical sea salt
 cd /mnt/b/ISARA_Repo/ISARA_data_files
 mkdir /mnt/b/ISARA_Repo/ISARA_data_files/ACTIVATE/AmbientDataFiles/

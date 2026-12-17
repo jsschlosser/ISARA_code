@@ -1,0 +1,37 @@
+{
+  "data_root": "B:/ISARA_Repo/ISARA_data_files",
+  "campaign": "ACTIVATE",
+  "doi": "10.5067/ASDC/SUBORBITAL/ACTIVATE/Analysis/ISARA_1",
+  "retrieval_subdirectory": "Retrievals/SMPS",
+  "retrieval_prefix": "-activate-large-smps",
+  "output_subdirectory": "AmbientDataFiles/WorkflowValidation/Sphere_kappa0-cri1-33",
+  "reference_platform": "hu25",
+  "revision": "WorkflowTest",
+  "update_description": "Config-driven workflow validation using the ACTIVATE 20200214 retrieval.",
+  "flight_dates": [
+    "20200214"
+  ],
+  "coarse_shape_distribution": false,
+  "coarse_lut": "AerosolLUT_1000_100_0.355_650bins_2325CRI_ln2rKr_Twomey.dat",
+  "shape_distribution_file": null,
+  "coarse_kappa": 0.0,
+  "coarse_cri_wavelength_dependent": false,
+  "coarse_rri": 1.33,
+  "coarse_iri": 0.0,
+  "num_scattering_angles": 180,
+  "relative_humidity_variable": "RHw_DLH_DISKIN_",
+  "coarse_probe": {
+    "enabled": true,
+    "instruments": [
+      "CAS",
+      "CDP",
+      "FCDP"
+    ],
+    "upper_size_um": 20.0,
+    "lower_size_um": 1.0
+  },
+  "aps_inlet_correction": {
+    "enabled": false,
+    "parameters": null
+  }
+}

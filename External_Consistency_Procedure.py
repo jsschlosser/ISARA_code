@@ -1,6 +1,6 @@
 import Stats_Code
 import Load_Size_Dists
-import Collect_netCDF
+import collect_netcdf as Collect_netCDF
 import numpy as np
 import numpy.matlib
 import datetime
@@ -24,6 +24,7 @@ from scipy.spatial import KDTree
 from scipy.interpolate import pchip_interpolate
 import warnings
 warnings.simplefilter('ignore')
+from pathlib import Path
 
 
 def _select_aod_consistent_matches(
@@ -108,6 +109,7 @@ def CaseStudy(
     source_key_vars,
     LegID_dictionary,
     aod_agreement_tolerance=0.04,
+    output_directory_path=None,
 ):
     """
     Performs a external closure analysis on between data from in-situ, RSP, HSRL files taken on the same day with coincident measurements.   
@@ -162,6 +164,8 @@ def CaseStudy(
     :type LegID_dictionary: str                       
     :param aod_agreement_tolerance: Maximum absolute total-AOD difference between paired RSP and HSRL observations; defaults to 0.04.
     :type aod_agreement_tolerance: float
+    :param output_directory_path: Optional output directory for figures and tables.
+    :type output_directory_path: str or pathlib.Path
     :returns: output_dictionary
     :rtype: dictionary
     """ 
@@ -815,7 +819,10 @@ def CaseStudy(
                 Collocated_data_final[legid]["legstop_datetime"] = legfmtime[i1,1]
 
     L_ID2 = len(Collocated_data_final)   
-    filename_prefix = f"../ISARA_data_files/{camp_name}/{out_directory_name}/{camp_name}"    
+    if output_directory_path is None:
+        filename_prefix = f"../ISARA_data_files/{camp_name}/{out_directory_name}/{camp_name}"
+    else:
+        filename_prefix = str(Path(output_directory_path) / camp_name)
     prctile = [0,50,68,95,100]
     prctile_lst_b = getPercentileList(prctile,"B")
     prctile_lst_ab = getPercentileList(prctile,"AB")        

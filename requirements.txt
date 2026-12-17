@@ -17,3 +17,5 @@ Sphinx
 sphinx_rtd_theme
 sphinx-simplepdf
 statsmodels
+esda
+openpyxl
