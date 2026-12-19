@@ -27,6 +27,214 @@ warnings.simplefilter('ignore')
 from pathlib import Path
 
 
+MIN_TOTAL_AOD = 0.08
+MIN_FINE_AOD_FRACTION = 0.95
+
+
+def _paired_extinction_mask(insitu, hsrl):
+    """Identify finite paired extinction values on the same altitude grid."""
+    return np.isfinite(insitu) & np.isfinite(hsrl)
+
+
+def _plot_profile_has_enough_pairs(insitu, hsrl):
+    return np.count_nonzero(_paired_extinction_mask(insitu, hsrl)) > 5
+
+
+def _coarse_extinction_fraction(extinction, wavelength_index=1):
+    """Ratio of binned coarse to total extinction at the same wavelength."""
+    coarse = extinction[:, 1, wavelength_index, 0]
+    total = extinction[:, -1, wavelength_index, 0]
+    coarse_spread = extinction[:, 1, wavelength_index, 1]
+    total_spread = extinction[:, -1, wavelength_index, 1]
+    valid = np.isfinite(coarse) & np.isfinite(total) & (total > 0)
+    fraction = np.divide(coarse, total, out=np.full_like(total, np.nan), where=valid)
+    spread = np.full_like(total, np.nan)
+    valid_spread = valid & np.isfinite(coarse_spread) & np.isfinite(total_spread)
+    spread[valid_spread] = np.hypot(
+        coarse_spread[valid_spread] / total[valid_spread],
+        fraction[valid_spread] * total_spread[valid_spread] / total[valid_spread],
+    )
+    return np.column_stack((fraction, spread))
+
+
+def _plot_extinction_components(
+    extinction, accumulation_ext, backscatter, accumulation_bsc,
+    sea_salt, dust, altitude_km, wavelengths,
+):
+    """Plot extinction and backscatter for selected modes and coarse assumptions."""
+    sea_salt_mask = np.zeros(len(altitude_km), dtype=bool)
+    dust_mask = np.zeros(len(altitude_km), dtype=bool)
+    sea_salt_mask[sea_salt] = True
+    dust_mask[dust] = True
+    spherical_mask = ~(sea_salt_mask | dust_mask)
+    all_bins = np.ones(len(altitude_km), dtype=bool)
+    altitude_km = np.asarray(altitude_km)
+    fig, axes = plt.subplots(2, len(wavelengths), figsize=(12, 10), sharey=True, squeeze=False)
+    for wavelength_index, wavelength in enumerate(wavelengths):
+        for row, (data, accumulation, xlabel) in enumerate((
+            (extinction, accumulation_ext, r"Extinction (Mm$^{-1}$)"),
+            (backscatter, accumulation_bsc, r"Backscatter (Mm$^{-1}$ sr$^{-1}$)"),
+        )):
+            ax = axes[row, wavelength_index]
+            series = [
+                ("Coarse: sea-salt assumption", data[:, 1, wavelength_index, 0], sea_salt_mask, "tab:blue", "o"),
+                ("Coarse: dust assumption", data[:, 1, wavelength_index, 0], dust_mask, "tab:orange", "s"),
+                ("Coarse: spherical", data[:, 1, wavelength_index, 0], spherical_mask, "tab:gray", "x"),
+                ("Accumulation", accumulation[:, wavelength_index, 0], all_bins, "tab:green", "^"),
+                ("Total: selected model", data[:, -1, wavelength_index, 0], all_bins, "black", "d"),
+            ]
+            if row == 1:
+                series.insert(3, ("Fine", data[:, 0, wavelength_index, 0], all_bins, "tab:purple", "v"))
+            for label, values, mask, color, marker in series:
+                ax.plot(values[mask], altitude_km[mask], linestyle="none",
+                        marker=marker, markersize=4, color=color, label=label)
+            if row == 0:
+                ax.set_title(f"{wavelength} nm")
+            ax.set_xlabel(xlabel)
+            ax.set_xlim(left=0)
+            ax.set_ylim(0, 6)
+            ax.grid(True, linestyle=":", alpha=0.6)
+    for row in range(2):
+        axes[row, 0].set_ylabel("Altitude (km)")
+        axes[row, -1].legend(fontsize=7, loc="best")
+    fig.tight_layout()
+    return fig
+
+
+def _altitude_bin_indices(altitudes, bin_edges):
+    """Assign samples to bins labeled by their lower altitude edge."""
+    return np.digitize(altitudes, bin_edges) - 1
+
+
+def _read_ambient_derived(dataset, assumption):
+    """Read one assumption from combined products or a legacy single-assumption file."""
+    scenario_index = None
+    if "coarse_assumption" in dataset.dimensions:
+        coordinate = dataset.variables["coarse_assumption"]
+        meanings = coordinate.flag_meanings.split()
+        flags = np.asarray(coordinate.flag_values)
+        if assumption not in meanings or len(meanings) != len(flags):
+            raise ValueError(f"Missing coarse assumption {assumption!r} in ambient product.")
+        matches = np.flatnonzero(np.asarray(coordinate[:]) == flags[meanings.index(assumption)])
+        if len(matches) != 1:
+            raise ValueError(f"Invalid coordinate for coarse assumption {assumption!r}.")
+        scenario_index = int(matches[0])
+    output = {}
+    for key, variable in dataset.groups["derived"].variables.items():
+        if "time" not in variable.dimensions:
+            continue
+        selection = [slice(None)] * variable.ndim
+        if "coarse_assumption" in variable.dimensions:
+            if scenario_index is None:
+                raise ValueError(f"Missing coarse-assumption coordinate for {key}.")
+            selection[variable.dimensions.index("coarse_assumption")] = scenario_index
+        output[key] = np.ma.filled(variable[tuple(selection)], np.nan)
+    return output
+
+
+def _rebin_extinction_weighted_ldr(altitudes, ldr, extinction, bin_edges):
+    """Return altitude-binned LDR mean, sample spread, and valid extinction sums."""
+    ldr = np.asarray(ldr, dtype=float)
+    extinction = np.asarray(extinction, dtype=float)
+    altitudes = np.asarray(altitudes)
+    if ldr.ndim != 3 or extinction.shape != ldr.shape or altitudes.shape != (ldr.shape[1],):
+        raise ValueError("LDR and extinction must match (profile, altitude, wavelength) and the altitude grid.")
+
+    bin_indices = _altitude_bin_indices(altitudes, bin_edges)
+    stats = np.full((len(bin_edges), ldr.shape[2], 2), np.nan)
+    weight_sums = np.zeros((len(bin_edges), ldr.shape[2]))
+    for bin_index in range(len(bin_edges)):
+        selected = bin_indices == bin_index
+        values = ldr[:, selected, :].reshape(-1, ldr.shape[2])
+        weights = extinction[:, selected, :].reshape(-1, ldr.shape[2])
+        valid = np.isfinite(values) & np.isfinite(weights) & (weights > 0)
+        weights = np.where(valid, weights, 0)
+        values = np.where(valid, values, 0)
+        total = np.sum(weights, axis=0)
+        weight_sums[bin_index] = total
+        mean = np.divide(
+            np.sum(values * weights, axis=0), total,
+            out=np.full(ldr.shape[2], np.nan), where=total > 0,
+        )
+        denominator = total**2 - np.sum(weights**2, axis=0)
+        squared_deviation = np.where(valid, values - mean, 0)**2
+        variance = np.divide(
+            total * np.sum(weights * squared_deviation, axis=0),
+            denominator, out=np.full(ldr.shape[2], np.nan), where=denominator > 0,
+        )
+        stats[bin_index, :, 0] = mean
+        stats[bin_index, :, 1] = np.sqrt(variance)
+    return stats, weight_sums
+
+
+def _plot_hsrl_ldr(ax, stats, altitude_km, line_width, colors):
+    for wavelength, color in enumerate(colors):
+        ax.errorbar(
+            stats[:, wavelength, 0], altitude_km, xerr=stats[:, wavelength, 1],
+            linestyle="none", elinewidth=line_width, ecolor=color, capsize=3,
+        )
+        ax.plot(
+            stats[:, wavelength, 0], altitude_km, "o", color=color,
+            markeredgewidth=1.5, markersize=7.5, markeredgecolor="k",
+        )
+
+
+def _plot_fine_accumulation_reff(ax, reff, altitude_km, line_width, rsp_value=None, rsp_uncertainty=None):
+    """Plot in-situ fine and accumulation radii alongside the RSP fine radius."""
+    upper_bounds = []
+    for mode_index, label, color, marker in (
+        (0, "In-situ fine", "black", "o"),
+        (-1, "In-situ accumulation", "tab:blue", "^"),
+    ):
+        values = reff[:, mode_index, 0]
+        uncertainty = reff[:, mode_index, 1]
+        ax.errorbar(
+            values, altitude_km, xerr=uncertainty, fmt=marker, color=color,
+            markeredgecolor="black", markeredgewidth=1.0, markersize=5,
+            elinewidth=line_width, capsize=3, linestyle="none", label=label,
+        )
+        finite = np.isfinite(values)
+        if np.any(finite):
+            errors = np.where(np.isfinite(uncertainty[finite]), np.abs(uncertainty[finite]), 0)
+            upper_bounds.extend(values[finite] + errors)
+
+    if rsp_value is not None and np.isfinite(rsp_value):
+        upper = rsp_value
+        if rsp_uncertainty is not None and np.isfinite(rsp_uncertainty) and rsp_uncertainty >= 0:
+            ax.axvspan(rsp_value-rsp_uncertainty, rsp_value+rsp_uncertainty, alpha=0.3, color="xkcd:fuchsia")
+            upper += rsp_uncertainty
+        ax.axvline(rsp_value, color="xkcd:fuchsia", linestyle="--", linewidth=line_width, label="RSP fine")
+        upper_bounds.append(upper)
+
+    upper_limit = max(0.25, np.ceil((max(upper_bounds, default=0) + 0.01) / 0.05) * 0.05)
+    ax.set_xlim(0, upper_limit)
+    ax.legend(fontsize=7, loc="best")
+
+
+def _fine_aod_quality_mask(total_aod, fine_aod):
+    """Require qualifying 355-nm total AOD and at least 95% fine AOD at shared wavelengths."""
+    total_aod = np.asarray(total_aod, dtype=float)
+    fine_aod = np.asarray(fine_aod, dtype=float)
+    if total_aod.ndim != 2 or fine_aod.shape != total_aod.shape:
+        raise ValueError("Fine and total RSP AOD arrays must have matching 2D shapes.")
+    if total_aod.shape[1] < 2:
+        raise ValueError("RSP fine and total AOD must include the shared 355- and 532-nm channels.")
+
+    shared_total = total_aod[:, :2]
+    shared_fine = fine_aod[:, :2]
+    return (
+        np.isfinite(shared_total[:, 0])
+        & (shared_total[:, 0] > MIN_TOTAL_AOD)
+        & np.all(np.isfinite(shared_total) & np.isfinite(shared_fine), axis=1)
+        & np.all(shared_total > 0, axis=1)
+        & np.all(
+            (shared_fine >= MIN_FINE_AOD_FRACTION * shared_total)
+            & (shared_fine <= shared_total),
+            axis=1,
+        )
+    )
+
+
 def _select_aod_consistent_matches(
     matches_rsp,
     matches_hsrl,
@@ -34,34 +242,49 @@ def _select_aod_consistent_matches(
     hsrl_tree,
     is_tree,
     rsp_total_aod,
+    rsp_fine_aod,
     hsrl_total_aod,
     rsp_costfunction,
     aod_agreement_tolerance,
 ):
-    """Choose nearest per-in-situ RSP/HSRL pairs with agreeing shared AOD.
+    """Choose qualified per-in-situ RSP/HSRL pairs with agreeing shared AOD.
 
     Candidate lists are generated with the existing spatiotemporal search
-    radius. For each in-situ point, the nearest pair is selected when at least
-    one shared finite AOD wavelength agrees within tolerance and all shared
-    finite wavelengths agree. If no such pair exists, that point's original
-    candidate lists are retained as a fallback.
+    radius. RSP candidates must pass the fine-AOD fraction and total-AOD gates;
+    HSRL candidates must pass the total-AOD gate. Since HSRL provides no
+    fine/coarse AOT partition, its candidates inherit the fine-fraction gate
+    from the corresponding RSP scene. For each in-situ point, the nearest pair
+    is selected when shared total AOD agrees; otherwise the qualified candidate
+    lists are retained as a fallback.
     """
     selected_rsp = []
     selected_hsrl = []
     n_shared_wavelengths = min(rsp_total_aod.shape[1], hsrl_total_aod.shape[1])
+    rsp_quality = _fine_aod_quality_mask(rsp_total_aod, rsp_fine_aod)
+    hsrl_quality = (
+        np.isfinite(hsrl_total_aod[:, 0])
+        & (hsrl_total_aod[:, 0] > MIN_TOTAL_AOD)
+    )
 
     for is_index, (rsp_candidates, hsrl_candidates) in enumerate(zip(matches_rsp, matches_hsrl)):
         rsp_candidates = np.asarray(rsp_candidates, dtype=int)
         hsrl_candidates = np.asarray(hsrl_candidates, dtype=int)
+        quality_rsp_candidates = np.array([], dtype=int)
+        quality_hsrl_candidates = np.array([], dtype=int)
         pair_selected = False
 
         if rsp_candidates.size and hsrl_candidates.size and n_shared_wavelengths:
             quality_rsp_candidates = rsp_candidates[
-                np.isfinite(rsp_costfunction[rsp_candidates])
+                rsp_quality[rsp_candidates]
+                & np.isfinite(rsp_costfunction[rsp_candidates])
                 & (rsp_costfunction[rsp_candidates] < 0.15)
             ]
+            quality_hsrl_candidates = hsrl_candidates[hsrl_quality[hsrl_candidates]]
+            if not quality_rsp_candidates.size or not quality_hsrl_candidates.size:
+                continue
+
             rsp_aod = rsp_total_aod[quality_rsp_candidates, :n_shared_wavelengths]
-            hsrl_aod = hsrl_total_aod[hsrl_candidates, :n_shared_wavelengths]
+            hsrl_aod = hsrl_total_aod[quality_hsrl_candidates, :n_shared_wavelengths]
             aod_difference = np.abs(rsp_aod[:, None, :] - hsrl_aod[None, :, :])
             shared_finite = np.isfinite(rsp_aod[:, None, :]) & np.isfinite(hsrl_aod[None, :, :])
             agrees = (
@@ -76,7 +299,7 @@ def _select_aod_consistent_matches(
                     axis=1,
                 )
                 hsrl_distance = np.linalg.norm(
-                    hsrl_tree.data[hsrl_candidates] - is_tree.data[is_index],
+                    hsrl_tree.data[quality_hsrl_candidates] - is_tree.data[is_index],
                     axis=1,
                 )
                 pair_distances = (
@@ -85,12 +308,12 @@ def _select_aod_consistent_matches(
                 )
                 nearest_pair = agreeing_pairs[np.argmin(pair_distances)]
                 selected_rsp.append(quality_rsp_candidates[nearest_pair[0]])
-                selected_hsrl.append(hsrl_candidates[nearest_pair[1]])
+                selected_hsrl.append(quality_hsrl_candidates[nearest_pair[1]])
                 pair_selected = True
 
         if not pair_selected:
-            selected_rsp.extend(rsp_candidates)
-            selected_hsrl.extend(hsrl_candidates)
+            selected_rsp.extend(quality_rsp_candidates)
+            selected_hsrl.extend(quality_hsrl_candidates)
 
     return np.unique(selected_rsp), np.unique(selected_hsrl)
 
@@ -266,7 +489,7 @@ def CaseStudy(
         """
         M, N, P = data.shape
         A = len(bin_edges) 
-        bin_indices = np.digitize(altitudes, bin_edges) # 1. Determine which bin each altitude index belongs to (0-indexed)
+        bin_indices = _altitude_bin_indices(altitudes, bin_edges)
         output = np.full((A, P, 2), np.nan)# 2. Allocate the output array tracking the target shape (A, P, 2)
         for bin_idx in range(A):# 3. Loop through each target bin
             # Find which indices of axis N fall into the current bin
@@ -309,7 +532,7 @@ def CaseStudy(
         """
         N, M = data.shape
         A = len(bin_edges) 
-        bin_indices = np.digitize(altitudes, bin_edges) 
+        bin_indices = _altitude_bin_indices(altitudes, bin_edges)
         output_sums = np.full((A, M),np.nan)# 2. Allocate the output array tracking the target shape (A, M). 
         for bin_idx in range(A):# 3. Loop through each target bin to aggregate rows
             matching_indices = np.where(bin_indices == bin_idx)[0]
@@ -318,7 +541,7 @@ def CaseStudy(
         return output_sums
 
 
-    def bin_data(x_data, y_data, grid):
+    def bin_data(x_data, y_data, grid, bin_indices=None):
         """
         Computes binned means and standard deviations across one or more dimensions of Y.       
 
@@ -347,9 +570,10 @@ def CaseStudy(
             raise ValueError("y_data must be a 1D, 2D, or 3D array.")
         n_bins = len(grid) 
         _, M, P = y_3d.shape
-        bin_indices = np.digitize(x_data, grid)# 3. Map x positions to their corresponding bins
-        valid_mask = (bin_indices >= 1) & (bin_indices <= n_bins)
-        v_indices = bin_indices[valid_mask] - 1  # 0-indexed bin tracking
+        if bin_indices is None:
+            bin_indices = _altitude_bin_indices(x_data, grid)
+        valid_mask = (bin_indices >= 0) & (bin_indices < n_bins)
+        v_indices = bin_indices[valid_mask]
         v_y = y_3d[valid_mask]                    # Shape: (n_valid, M, P)
         sum_y = np.zeros((n_bins, M, P))# 4. Multi-dimensional accumulation via advanced indexing
         sum_y2 = np.zeros((n_bins, M, P))
@@ -526,29 +750,21 @@ def CaseStudy(
     IDX = np.where((source_dict['LWC']>0.001))#|(source_dict['IceFlag']>0)))[0] # flag all data that is not cloud-free (Nd>5 & LWC>0.001)
     IDX3 = np.where((source_dict['InletFlag']>0))[0] # flag all data where the inlet is set to the CVI (inlet flag > 0) 
 
-    derived_dict_spheres = {}         
-    for key in IS_Dataset_spheres.groups['derived'].variables.keys():
-        vals = IS_Dataset_spheres.groups['derived'].variables[key][:]
-        if 'time' in IS_Dataset_spheres.groups['derived'].variables[key].dimensions:
-            derived_dict_spheres[key] = vals.filled(np.nan)
-            #derived_dict_spheres[key][IDX] = np.nan # remove all ambiguous and cloudy data from Nlas
-            #derived_dict_spheres[key][IDX3] = np.nan# remove all CVI data from Nlas 
-
-    derived_dict_nonspheres = {}
-    for shptyp in IS_Dataset_nonspheres:
-        derived_dict_nonspheres[shptyp] = {}        
-        for key in IS_Dataset_nonspheres[shptyp].groups['derived'].variables.keys():
-            vals = IS_Dataset_nonspheres[shptyp].groups['derived'].variables[key][:]
-            if 'time' in IS_Dataset_nonspheres[shptyp].groups['derived'].variables[key].dimensions:
-                derived_dict_nonspheres[shptyp][key] = vals.filled(np.nan)
-                #derived_dict_nonspheres[shptyp][key][IDX] = np.nan # remove all ambiguous and cloudy data from Nlas
-                #derived_dict_nonspheres[shptyp][key][IDX3] = np.nan# remove all CVI data from Nlas 
+    derived_dict_spheres = _read_ambient_derived(IS_Dataset_spheres, "sphere")
+    derived_dict_nonspheres = {
+        0: _read_ambient_derived(IS_Dataset_nonspheres[0], "sea_salt"),
+        1: _read_ambient_derived(IS_Dataset_nonspheres[1], "dust"),
+    }
 
     coarseflg = None    
-    if 'coarse-diameter' in IS_Dataset_spheres.variables.keys():
+    coarse_coordinate = (
+        "coarse_diameter" if "coarse_diameter" in IS_Dataset_spheres.variables
+        else "coarse-diameter"
+    )
+    if coarse_coordinate in IS_Dataset_spheres.variables:
         coarseflg = 1
-        L_csd = len(IS_Dataset_spheres.variables['coarse-diameter'][:])   
-        coarse_diameter = IS_Dataset_spheres.variables['coarse-diameter'][:]   
+        L_csd = len(IS_Dataset_spheres.variables[coarse_coordinate][:])
+        coarse_diameter = IS_Dataset_spheres.variables[coarse_coordinate][:]
         crsidx_5um = np.where((coarse_diameter>5))[0]
         coarse_dndlogdp = derived_dict_spheres['coarse_dndlogdp'][:,:]
         N_5um = np.trapezoid(coarse_dndlogdp[:,crsidx_5um],x=np.log10(coarse_diameter[crsidx_5um]),axis=1)
@@ -580,7 +796,10 @@ def CaseStudy(
         if HSRL_wvl[iwvl] != 1064:
             HSRL_data["lr"][:,:,iwvl] = np.array(HSRL2_Dictionary["DataProducts"][f"{HSRL_wvl[iwvl]}_Sa"]) # sr   
             HSRL_data["aod"][:,iwvl] = np.squeeze(HSRL2_Dictionary["DataProducts"][f"{HSRL_wvl[iwvl]}_AOT_hi"])
-    aotflg = np.where((HSRL_data["aod"][:,0]<=0.08))
+    aotflg = np.where(
+        ~np.isfinite(HSRL_data["aod"][:, 0])
+        | (HSRL_data["aod"][:, 0] <= MIN_TOTAL_AOD)
+    )
     HSRL_data["aod"][aotflg,:] = np.nan
     HSRL_data["ext"][aotflg,:,:] = np.nan
     HSRL_data["bsc"][aotflg,:,:] = np.nan
@@ -729,7 +948,9 @@ def CaseStudy(
             Collocated_data["IS_Data"]["rri"] = np.full((leg_dur,n_modes,n_wvl),np.nan)
             Collocated_data["IS_Data"]["iri"] = np.full((leg_dur,n_modes,n_wvl),np.nan)
             Collocated_data["IS_Data"]["ext"] = np.full((leg_dur,n_modes,n_wvl),np.nan)
+            Collocated_data["IS_Data"]["accumulation_ext"] = np.full((leg_dur,n_wvl),np.nan)
             Collocated_data["IS_Data"]["bsc"] = np.full((leg_dur,n_modes,n_wvl),np.nan)
+            Collocated_data["IS_Data"]["accumulation_bsc"] = np.full((leg_dur,n_wvl),np.nan)
             Collocated_data["IS_Data"]["ldr"] = np.full((leg_dur,n_modes,n_wvl),np.nan)
             Collocated_data["IS_Data"]["ssa"] = np.full((leg_dur,n_modes,n_wvl),np.nan)
             Collocated_data["IS_Data"]["crs"] = np.full((leg_dur,n_modes+1,n_wvl),np.nan)
@@ -746,6 +967,8 @@ def CaseStudy(
             Collocated_data["IS_Data"]["veff"][:,-1] = derived_dict_spheres[f"accumulation_amb_v_eff"][indx1]
             for iwvl in range(n_wvl):
                 Collocated_data["IS_Data"]["crs"][:,-1,iwvl] = derived_dict_spheres[f"accumulation_amb_ext_coef"][indx1,wvl_ID[iwvl]]/derived_dict_spheres[f"accumulation_amb_ext_coef"][indx1,wvl_ID[iwvl]]
+                Collocated_data["IS_Data"]["accumulation_ext"][:,iwvl] = derived_dict_spheres["accumulation_amb_ext_coef"][indx1,wvl_ID[iwvl]]
+                Collocated_data["IS_Data"]["accumulation_bsc"][:,iwvl] = derived_dict_spheres["accumulation_amb_back_coef"][indx1,wvl_ID[iwvl]]
             for im in range(n_modes):
                 if im < n_modes-1:
                     Collocated_data["IS_Data"]["N"][:,im] = derived_dict_spheres[f"{modes[im]}_amb_N"][indx1]
@@ -793,7 +1016,8 @@ def CaseStudy(
                     kdtree_RSP,
                     kdtree_HSRL,
                     kdtree_IS,
-                    RSP_data["aod"][:,-1,:],
+                    RSP_data["aod"][:,-1,:2],
+                    RSP_data["aod"][:,rsp_mode_index["fine"],:2],
                     HSRL_data["aod"],
                     RSP_data["costfunction"],
                     aod_agreement_tolerance,
@@ -898,6 +1122,7 @@ def CaseStudy(
     HSRL_col_data["lon"] = np.full((L_ID2),np.nan)
     HSRL_col_data["aod"] = np.full((L_ID2,n_wvl-1,2),np.nan) 
     HSRL_col_data["N"] = np.full((L_ID2,2),np.nan)
+    HSRL_col_data["ldr_532"] = np.full(L_ID2, np.nan)
 
     RSP_col_data = {}
     RSP_col_data["frmttime"] = np.full((L_ID2,3),"NaT").astype("datetime64[s]") 
@@ -939,10 +1164,10 @@ def CaseStudy(
     xtks['bsc1064'] = np.arange(0,2,0.2)
     xtks['lr355'] = range(0,110,10)
     xtks['lr532'] = range(0,110,10)
-    xtks['CtoTExtRatio'] = np.arange(0,0.6,0.05)
+    xtks['CtoTExtRatio'] = np.linspace(0,1,11)
     wvlclrs_hsrl = np.array(['b','g','r'])
     wvlclrs_is = np.array(['c','y','xkcd:dark red'])
-    xtks['reff_f'] = np.arange(0.1,0.18,0.01)
+    xtks['reff_f'] = np.arange(0,0.26,0.05)
     xtks['veff_f'] = np.arange(0,0.4,0.05)
     xtks['reff_c'] = np.arange(1,4,0.5)
     xtks['veff_c'] = np.arange(0,0.6,0.05)#
@@ -1075,7 +1300,7 @@ def CaseStudy(
         fig0_ath = AnchoredText(f"(h)", prop=dict(size=fs), frameon=False, loc='upper right')
         ax0[1,3].set_axisbelow(False)
         ax0[2,0].set_ylabel("Altitude (km)", fontsize=fs) 
-        ax0[2,0].set_xlabel(r'Fine $r_{\rm eff}$ ', fontsize=fs)
+        ax0[2,0].set_xlabel(r'$r_{\rm eff}$ (${\rm \mu m}$)', fontsize=fs)
         ax0[2,0].set_ylim(0,6) # cut y-axis off at zero   
         ax0[2,0].set_xlim(xtks['reff_f'][0],xtks['reff_f'][-1])     
         for axis in ['top','bottom','left','right']:    # set the line widths of the axes
@@ -1087,7 +1312,7 @@ def CaseStudy(
         ytklbls = ytklbls_int
         ytklbls[0] = ""
         xtklbls = ["%0.02f"%ix for ix in xtks['reff_f']]
-        ax0[2,0].set_xticks(xtks['reff_f'][0:-1:3], xtklbls[0:-1:3])
+        ax0[2,0].set_xticks(xtks['reff_f'][::2], xtklbls[::2])
         ax0[2,0].set_yticks(ytks, ytklbls)
         fig2_ati = AnchoredText(f"(i)", prop=dict(size=fs), frameon=False, loc='upper right')
         ax0[2,0].set_axisbelow(False)
@@ -1280,7 +1505,7 @@ def CaseStudy(
         ax1[2,1].set_yticks(ytks, ytklbls)
         fig1_at3[1] = AnchoredText(f"(h)", prop=dict(size=fs), frameon=False, loc='upper right')
         ax1[2,1].set_axisbelow(False)
-        ax1[2,2].set_xlabel(r'$\frac{{\rm coarse} \ C_{\rm ext}}{{\rm bulk} \ C_{\rm ext}}$', fontsize=fs) # set xaxis label   
+        ax1[2,2].set_xlabel(r'$\frac{{\rm coarse} \ C_{\rm ext}}{{\rm bulk} \ C_{\rm ext}}$ (532 nm)', fontsize=fs) # set xaxis label
         ax1[2,2].set_ylim(0,6) # cut y-axis off at zero   
         ax1[2,2].set_xlim(xtks['CtoTExtRatio'][0],xtks['CtoTExtRatio'][-1])     
         for axis in ['top','bottom','left','right']:    # set the line widths of the axes
@@ -1496,16 +1721,27 @@ def CaseStudy(
         IS_col_data["frmttime"][i1,:] = np.column_stack((Collocated_data_final[legid]["legstop_datetime"],Collocated_data_final[legid]["legstop_datetime"]))
         Alt_Binned_IS_data = {}
         is_alt = Collocated_data_final[legid]["IS_Data"]["alt"]
+        is_bin_indices = _altitude_bin_indices(is_alt, altgrid)
         leg_dur = len(is_alt)
         ext_weights = Collocated_data_final[legid]["IS_Data"]["ext"][:,-1,1]
         for key in Collocated_data_final[legid]["IS_Data"]:
             if (np.logical_not(key.__contains__("datetime"))):
                 ydata = Collocated_data_final[legid]["IS_Data"][key]
-                Alt_Binned_IS_data[key] = bin_data(is_alt,ydata,altgrid)
+                Alt_Binned_IS_data[key] = bin_data(is_alt,ydata,altgrid,is_bin_indices)
                 if key in IS_col_data:
                     IS_col_data[key][i1,...] = compute_weighted_stats(ydata, ext_weights)
         Y_alt = {}
-        Y_alt["ldr"] = rebin_3d_by_altitude(hsrl_altgrd,Collocated_data_final[legid]["HSRL_Data"]["ldr"],altgrid)
+        Y_alt["ldr"], ldr_weights = _rebin_extinction_weighted_ldr(
+            hsrl_altgrd,
+            Collocated_data_final[legid]["HSRL_Data"]["ldr"],
+            Collocated_data_final[legid]["HSRL_Data"]["ext"],
+            altgrid,
+        )
+        total_ldr_weight = np.sum(ldr_weights[:, 1])
+        if total_ldr_weight > 0:
+            HSRL_col_data["ldr_532"][i1] = np.nansum(
+                Y_alt["ldr"][:, 1, 0] * ldr_weights[:, 1]
+            ) / total_ldr_weight
         Y_alt["lr"] = rebin_3d_by_altitude(hsrl_altgrd,Collocated_data_final[legid]["HSRL_Data"]["lr"],altgrid)
         Y_alt["ext"] = rebin_3d_by_altitude(hsrl_altgrd,Collocated_data_final[legid]["HSRL_Data"]["ext"],altgrid)
         Y_alt["bsc"] = rebin_3d_by_altitude(hsrl_altgrd,Collocated_data_final[legid]["HSRL_Data"]["bsc"],altgrid)
@@ -1530,10 +1766,11 @@ def CaseStudy(
                 X_alt[key][nonsphrs[shptyp],...] = Alt_Binned_IS_data[f"{key}_nonspheres_{shptyp}"][nonsphrs[shptyp],...]
             IS_alt_data[key][i1,...] = X_alt[key]  
             HSRL_alt_data[key][i1,...] = Y_alt[key]                
+        plot_profile = _plot_profile_has_enough_pairs(
+            X_alt["ext"][:, -1, 1, 0], Y_alt["ext"][:, 1, 0]
+        )
         if Y_alt is not None:
-            Alt_Binned_IS_data["ctotextratio"] = np.full((len(altgrid),2),np.nan)
-            Alt_Binned_IS_data["ctotextratio"][:,0] = X_alt["ext"][:,0,1,0]/X_alt["ext"][:,0,-1,0]
-            Alt_Binned_IS_data["ctotextratio"][:,1] = Alt_Binned_IS_data["ctotextratio"][:,0]*np.sqrt((X_alt["ext"][:,0,1,1]/X_alt["ext"][:,0,1,0])**2+(X_alt["ext"][:,0,-1,1]/X_alt["ext"][:,0,-1,0])**2)
+            Alt_Binned_IS_data["ctotextratio"] = _coarse_extinction_fraction(X_alt["ext"])
             for key in Alt_Binned_IS_data:
                 if np.logical_not(key.__contains__("_nonspheres_"))&(key not in Y_alt):
                     if key in IS_alt_data:
@@ -1582,7 +1819,7 @@ def CaseStudy(
                 profile for profile in remote_profiles
                 if np.all(np.isfinite(profile[1:3]))
             ]
-            if np.all(np.isfinite([is_lat, is_lon])) and valid_remote_profiles:
+            if plot_profile and np.all(np.isfinite([is_lat, is_lon])) and valid_remote_profiles:
                 fig_location, ax_location = plt.subplots(figsize=(8, 6), dpi=200)
                 ax_location.scatter(
                     is_lon,
@@ -1692,11 +1929,11 @@ def CaseStudy(
                         coarse_sd_time[:,:,1] = (coarse_sd_time[:,:,0])*np.pi*(D_grd["dpg"]**2)
                         coarse_sd_time[:,:,2] = (coarse_sd_time[:,:,0])*np.pi*(D_grd["dpg"]**3)/6
             if coarseflg is not None:            
-                sd_c = bin_data(is_alt,coarse_sd_time,altgrid) 
+                sd_c = bin_data(is_alt,coarse_sd_time,altgrid,is_bin_indices)
             
-            fine_sd_adj = bin_data(is_alt,fine_sd_adj_time,altgrid) 
-            fine_sd = bin_data(is_alt,fine_sd_time,altgrid) 
-            X_alt["N"] = bin_data(is_alt,Collocated_data_final[legid]["IS_Data"]["N"],altgrid)
+            fine_sd_adj = bin_data(is_alt,fine_sd_adj_time,altgrid,is_bin_indices)
+            fine_sd = bin_data(is_alt,fine_sd_time,altgrid,is_bin_indices)
+            X_alt["N"] = Alt_Binned_IS_data["N"]
             IS_alt_data["N"][i1,...] = X_alt["N"] 
             if rsp_dat is not None:
                 Nopt = np.squeeze(Y_alt["ext"][:,1,0])/rsp_dat["crs"][0,1]
@@ -1735,7 +1972,9 @@ def CaseStudy(
                     naltstats[i1,:] = np.hstack((legid,np.nan,np.squeeze(Stats_Code.Comparison(x0,y0,prctile))))   
             aotinsitu = {}        
             for iwvl in range(n_wvl):
-                flx1 = np.where(np.logical_not(np.isnan(X_alt["ext"][:,-1,iwvl,0]))&(np.logical_not(np.isnan(Y_alt["ext"][:,iwvl,0]))))[0]
+                flx1 = np.flatnonzero(_paired_extinction_mask(
+                    X_alt["ext"][:, -1, iwvl, 0], Y_alt["ext"][:, iwvl, 0]
+                ))
                 x1[iwvl] = X_alt["ext"][flx1,-1,iwvl,0]
                 y1[iwvl] = Y_alt["ext"][flx1,iwvl,0]
                 flx2 = np.where(np.logical_not(np.isnan(X_alt["bsc"][:,-1,iwvl,0]))&(np.logical_not(np.isnan(Y_alt["bsc"][:,iwvl,0]))))[0]
@@ -1799,6 +2038,23 @@ def CaseStudy(
                         else:
                             altstats['lr'][HSRL_wvl[iwvl]][i1,:] = np.hstack((legid,np.nan,np.squeeze(Stats_Code.Comparison(x3[iwvl],y3[iwvl],prctile))))                                                                                    
 
+            if not plot_profile:
+                for figure in (fig0, fig1, fig3, fig4, fig5, fig10):
+                    plt.close(figure)
+                i1 += 1
+                continue
+
+            fig_components = _plot_extinction_components(
+                X_alt["ext"], Alt_Binned_IS_data["accumulation_ext"],
+                X_alt["bsc"], Alt_Binned_IS_data["accumulation_bsc"],
+                nonsphrs[0], nonsphrs[1], altgrid / 1000, HSRL_wvl,
+            )
+            fig_components.savefig(
+                f"{filename_prefix}-External_Closure_ext_components_alt_{legid}_{ouput_filename_suffix}.png",
+                dpi=300,
+            )
+            plt.close(fig_components)
+
             if rsp_dat is not None:       
                 ax0[0,0].errorbar(Y_alt["N"][:,0], altgrid/1000, xerr=Y_alt["N"][:,1], linestyle='none', elinewidth=lw, ecolor='r', capsize=3)
                 ax0[0,0].plot(Y_alt["N"][:,0], altgrid/1000, 'or', markeredgewidth=1.5, markersize=7.5, markeredgecolor='k')
@@ -1810,10 +2066,9 @@ def CaseStudy(
                 ax0[0,1].errorbar(Alt_Binned_IS_data["crs"][:,0,1,0], altgrid/1000, xerr=Alt_Binned_IS_data["crs"][:,0,1,1], linestyle='none', elinewidth=lw, ecolor='k', capsize=3)        
                 ax0[0,1].plot(Alt_Binned_IS_data["crs"][:,0,1,0], altgrid/1000, 'ok', markeredgewidth=1.5, markersize=7.5, markeredgecolor='k')     #
                 ax0[0,1].add_artist(fig0_atb)
+                _plot_hsrl_ldr(ax0[0,2], Y_alt["ldr"], altgrid/1000, lw, wvlclrs_hsrl)
                 iw = 0
                 for iwvl in range(n_wvl):
-                    ax0[0,2].errorbar(Y_alt["ldr"][:,iwvl,1], altgrid/1000, xerr=Y_alt["ldr"][:,iwvl,1], linestyle='none', elinewidth=lw, ecolor=wvlclrs_hsrl[iw], capsize=3)      
-                    ax0[0,2].plot(Y_alt["ldr"][:,iwvl,1], altgrid/1000, 'o', color=wvlclrs_hsrl[iw], markeredgewidth=1.5, markersize=7.5, markeredgecolor='k')     # 
                     ax0[0,2].errorbar(X_alt["ldr"][:,-1,iwvl,0], altgrid/1000, xerr=X_alt["ldr"][:,-1,iwvl,1], linestyle='none', elinewidth=lw, ecolor=wvlclrs_is[iw], capsize=3)      
                     ax0[0,2].plot(X_alt["ldr"][:,-1,iwvl,0], altgrid/1000, '^', color=wvlclrs_is[iw], markeredgewidth=1.5, markersize=7.5, markeredgecolor='k')     # 
                     iw += 1 
@@ -1866,10 +2121,10 @@ def CaseStudy(
                 ax0[1,3].plot(Alt_Binned_IS_data["ssa"][:,0,1,0], altgrid/1000, 'dg', markeredgewidth=1.5, markersize=7.5, markeredgecolor='k')
                 ax0[1,3].legend(fontsize=8, loc='best')
                 ax0[1,3].add_artist(fig0_ath)
-                ax0[2,0].axvspan(rsp_dat["reff"][0]-rsp_dat["reff_unc"][0], rsp_dat["reff"][0]+rsp_dat["reff_unc"][0], alpha=0.3, color='xkcd:fuchsia')
-                ax0[2,0].vlines(rsp_dat["reff"][0],0,10, colors='xkcd:fuchsia', linestyles='dashed',linewidth=lw)           
-                ax0[2,0].errorbar(Alt_Binned_IS_data["reff"][:,0,0], altgrid/1000, xerr=Alt_Binned_IS_data["reff"][:,0,1], linestyle='none', elinewidth=lw, ecolor='k', capsize=3)          
-                ax0[2,0].plot(Alt_Binned_IS_data["reff"][:,0,0], altgrid/1000, 'ok', markeredgewidth=1.5, markersize=7.5, markeredgecolor='k')     #
+                _plot_fine_accumulation_reff(
+                    ax0[2,0], Alt_Binned_IS_data["reff"], altgrid/1000, lw,
+                    rsp_dat["reff"][0], rsp_dat["reff_unc"][0],
+                )
                 ax0[2,0].add_artist(fig2_ati)
                 rsp_coarse_styles = [
                     (1, "RSP sea salt/coarse", "xkcd:blue", "dashed"),
@@ -1937,6 +2192,7 @@ def CaseStudy(
                 ax0[0,1].errorbar(Alt_Binned_IS_data["crs"][:,0,1,0], altgrid/1000, xerr=Alt_Binned_IS_data["crs"][:,0,1,1], linestyle='none', elinewidth=lw, ecolor='k', capsize=3)        
                 ax0[0,1].plot(Alt_Binned_IS_data["crs"][:,0,1,0], altgrid/1000, 'ok', markeredgewidth=1.5, markersize=7.5, markeredgecolor='k')     #
                 ax0[0,1].add_artist(fig0_atb)
+                _plot_hsrl_ldr(ax0[0,2], Y_alt["ldr"], altgrid/1000, lw, wvlclrs_hsrl)
                 iw = 0
                 for iwvl in range(n_wvl):
                     ax0[0,2].errorbar(X_alt["ldr"][:,-1,iwvl,0], altgrid/1000, xerr=X_alt["ldr"][:,-1,iwvl,1], linestyle='none', elinewidth=lw, ecolor=wvlclrs_is[iw], capsize=3)      
@@ -1962,8 +2218,9 @@ def CaseStudy(
                 ax0[1,3].errorbar(Alt_Binned_IS_data["ssa"][:,0,1,0], altgrid/1000, xerr=Alt_Binned_IS_data["ssa"][:,0,1,1], linestyle='none', elinewidth=lw, ecolor='g', capsize=3)     #
                 ax0[1,3].plot(Alt_Binned_IS_data["ssa"][:,0,1,0], altgrid/1000, 'dg', markeredgewidth=1.5, markersize=7.5, markeredgecolor='k')
                 ax0[1,3].add_artist(fig0_ath)      
-                ax0[2,0].errorbar(Alt_Binned_IS_data["reff"][:,0,0], altgrid/1000, xerr=Alt_Binned_IS_data["reff"][:,0,1], linestyle='none', elinewidth=lw, ecolor='k', capsize=3)          
-                ax0[2,0].plot(Alt_Binned_IS_data["reff"][:,0,0], altgrid/1000, 'ok', markeredgewidth=1.5, markersize=7.5, markeredgecolor='k')     #
+                _plot_fine_accumulation_reff(
+                    ax0[2,0], Alt_Binned_IS_data["reff"], altgrid/1000, lw,
+                )
                 ax0[2,0].add_artist(fig2_ati)
                 ax0[2,1].errorbar(Alt_Binned_IS_data["reff"][:,1,0], altgrid/1000, xerr=Alt_Binned_IS_data["reff"][:,1,1], linestyle='none', elinewidth=lw, ecolor='k', capsize=3) 
                 ax0[2,1].plot(Alt_Binned_IS_data["reff"][:,1,0], altgrid/1000, 'ok', markeredgewidth=1.5, markersize=7.5, markeredgecolor='k')     #
@@ -1981,6 +2238,62 @@ def CaseStudy(
                         for artist in ax0[panls,panls2].lines + ax0[panls,panls2].collections:
                             artist.remove()
             plt.close(fig0)
+            accumulation_veff = Alt_Binned_IS_data["veff"][:, -1, :]
+            accumulation_veff_values = accumulation_veff[:, 0]
+            accumulation_veff_uncertainties = accumulation_veff[:, 1]
+            finite_accumulation_values = np.isfinite(accumulation_veff_values)
+            if np.any(finite_accumulation_values):
+                accumulation_upper_bounds = (
+                    accumulation_veff_values[finite_accumulation_values]
+                    + np.where(
+                        np.isfinite(
+                            accumulation_veff_uncertainties[finite_accumulation_values]
+                        ),
+                        np.abs(
+                            accumulation_veff_uncertainties[finite_accumulation_values]
+                        ),
+                        0,
+                    )
+                )
+                accumulation_veff_max = max(
+                    0.35,
+                    np.ceil(np.nanmax(accumulation_upper_bounds) * 20) / 20,
+                )
+            else:
+                accumulation_veff_max = 0.35
+            fig_accumulation, ax_accumulation = plt.subplots(figsize=(7, 6))
+            ax_accumulation.errorbar(
+                accumulation_veff_values,
+                altgrid / 1000,
+                xerr=accumulation_veff_uncertainties,
+                linestyle="none",
+                elinewidth=lw,
+                ecolor="k",
+                capsize=3,
+            )
+            ax_accumulation.plot(
+                accumulation_veff_values,
+                altgrid / 1000,
+                "ok",
+                markeredgewidth=1.5,
+                markersize=7.5,
+                markeredgecolor="k",
+            )
+            ax_accumulation.set_xlabel(
+                r"Accumulation-mode $v_{\rm eff}$ (ISARA)", fontsize=fs
+            )
+            ax_accumulation.set_ylabel("Altitude (km)", fontsize=fs)
+            ax_accumulation.set_xlim(0, accumulation_veff_max)
+            ax_accumulation.set_ylim(0, 6)
+            ax_accumulation.grid(True, linestyle=":", alpha=0.6)
+            ax_accumulation.tick_params(direction="in", length=8, width=2)
+            ax_accumulation.tick_params(axis="both", labelsize=fs)
+            fig_accumulation.tight_layout()
+            fig_accumulation.savefig(
+                f"{filename_prefix}-External_Closure_accumulation_veff_alt_{legid}_{ouput_filename_suffix}.png",
+                dpi=300,
+            )
+            plt.close(fig_accumulation)
               #  
             iw = 0
             for iwvl in range(n_wvl):
@@ -2001,9 +2314,13 @@ def CaseStudy(
                     ax1[2,iw].plot(X_alt["lr"][:,-1,iwvl,0], altgrid/1000, '^', color=wvlclrs_is[iw], markeredgewidth=1.5, markersize=7.5, markeredgecolor='k')
                     ax1[2,iw].add_artist(fig1_at3[iwvl])      
                 iw += 1   
-                ax1[2,2].errorbar(Alt_Binned_IS_data["ctotextratio"][:,0], altgrid/1000, xerr=Alt_Binned_IS_data["ctotextratio"][:,1], linestyle='none', elinewidth=lw, ecolor='k', capsize=3)  #
-                ax1[2,2].plot(Alt_Binned_IS_data["ctotextratio"][:,0], altgrid/1000, '^', color='k', markeredgewidth=1.5, markersize=7.5, markeredgecolor='k')   
-                ax1[2,2].add_artist(fig1_at4)                                                 
+            fractions = Alt_Binned_IS_data["ctotextratio"][:, 0]
+            finite_fractions = fractions[np.isfinite(fractions)]
+            if finite_fractions.size and finite_fractions.max() > 1:
+                ax1[2,2].set_xlim(0, np.ceil(finite_fractions.max() * 10) / 10)
+            ax1[2,2].errorbar(fractions, altgrid/1000, xerr=Alt_Binned_IS_data["ctotextratio"][:,1], linestyle='none', elinewidth=lw, ecolor='k', capsize=3)
+            ax1[2,2].plot(fractions, altgrid/1000, '^', color='k', markeredgewidth=1.5, markersize=7.5, markeredgecolor='k')
+            ax1[2,2].add_artist(fig1_at4)
             fig1.savefig(f"{filename_prefix}-External_Closure_extwvl_alt_{legid}_{ouput_filename_suffix}.png", dpi=300)
             for panls in range(len(ax1[:,0])):
                 for panls2 in range(len(ax1[0,:])):
@@ -2163,7 +2480,7 @@ def CaseStudy(
         output_dictionary['data']['column']['max_lon_IS'] = np.squeeze(np.nanmax(IS_alt_data["lat"][...,0],axis=1))
         output_dictionary['data']['column']['lon_RSP'] = RSP_col_data["lon"][:,0]
         output_dictionary['data']['column']['min_LDR_532_HSRL'] = np.squeeze(np.nanmin(HSRL_alt_data["ldr"][...,1,0],axis=1)) 
-        output_dictionary['data']['column']['mean_LDR_532_HSRL'] =  np.squeeze(np.nanmean(HSRL_alt_data["ldr"][...,1,0],axis=1)) 
+        output_dictionary['data']['column']['mean_LDR_532_HSRL'] = np.squeeze(HSRL_col_data["ldr_532"])
         output_dictionary['data']['column']['max_LDR_532_HSRL'] =  np.squeeze(np.nanmax(HSRL_alt_data["ldr"][...,1,0],axis=1)) 
         output_dictionary['data']['column']['min_N5um_IS_cm-3'] = np.squeeze(np.nanmin(IS_alt_data['N5'][...,0],axis=1)) 
         output_dictionary['data']['column']['max_N5um_IS_cm-3'] = np.squeeze(np.nanmax(IS_alt_data['N5'][...,0],axis=1)) 
@@ -2227,6 +2544,10 @@ def CaseStudy(
         output_dictionary['sigma']['column'][f'Collocated_accumulation_reff_IS_um'] = np.squeeze(IS_col_data["reff"][:,-1,1])
         output_dictionary['data']['column'][f'Collocated_accumulation_veff_IS'] = np.squeeze(IS_col_data["veff"][:,-1,0])
         output_dictionary['sigma']['column'][f'Collocated_accumulation_veff_IS'] = np.squeeze(IS_col_data["veff"][:,-1,1])
+        output_dictionary['data']['column']['Collocated_fine_reff_IS_um'] = np.squeeze(IS_col_data["reff"][:,0,0])
+        output_dictionary['sigma']['column']['Collocated_fine_reff_IS_um'] = np.squeeze(IS_col_data["reff"][:,0,1])
+        output_dictionary['data']['column']['Collocated_fine_veff_IS'] = np.squeeze(IS_col_data["veff"][:,0,0])
+        output_dictionary['sigma']['column']['Collocated_fine_veff_IS'] = np.squeeze(IS_col_data["veff"][:,0,1])
         output_dictionary['data']['vertical']['Collocated_optical_N_legstats'] = naltstats
         output_dictionary['data']['vertical']['Collocated_optical_N_IS'] = IS_alt_data["N"][:,:,-1,0]
         output_dictionary['sigma']['vertical']['Collocated_optical_N_IS'] = IS_alt_data["N"][:,:,-1,1]

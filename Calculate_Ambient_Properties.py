@@ -3,6 +3,44 @@ run_LUT = LUT.run
 from scipy.interpolate import pchip_interpolate
 import numpy as np
 
+
+def _combine_effective_variance(mode_area, mode_reff, mode_veff, combined_reff):
+	"""Combine mode effective variances using the area- and radius-weighted fourth moment."""
+	mode_area, mode_reff, mode_veff = np.broadcast_arrays(
+		np.asarray(mode_area, dtype=float),
+		np.asarray(mode_reff, dtype=float),
+		np.asarray(mode_veff, dtype=float),
+	)
+	mode_has_area = np.isfinite(mode_area) & (mode_area > 0)
+	valid_modes = (
+		mode_has_area
+		& np.isfinite(mode_reff)
+		& (mode_reff > 0)
+		& np.isfinite(mode_veff)
+	)
+	area_sum = np.sum(np.where(valid_modes, mode_area, 0), axis=0)
+	fourth_moment_sum = np.sum(
+		np.where(
+			valid_modes,
+			mode_area * mode_reff**2 * (mode_veff + 1),
+			0,
+		),
+		axis=0,
+	)
+	denominator = area_sum * np.asarray(combined_reff, dtype=float) ** 2
+	combined_veff = np.divide(
+		fourth_moment_sum,
+		denominator,
+		out=np.full_like(denominator, np.nan, dtype=float),
+		where=(
+			np.isfinite(denominator)
+			& (denominator > 0)
+			& np.all(~mode_has_area | valid_modes, axis=0)
+		),
+	)
+	return combined_veff - 1
+
+
 def Run(dNdlnRpg,dAdlnRpg,dVdlnRpg,rri,iri,rho,LUT,shape_dist,wvl,kys,kys_sizes):
 	"""
 	Returns aerosol particle real and imaginary refractive index from three scattering coefficeint measurements, three absorption coefficient measurements, a measured volume concentration for an aerosol size distribution. WARNINGS: 1) numpy must be installed to the python environment 2) mopsmap_wrapper.py must be present in a directory that is in your PATH
@@ -87,9 +125,13 @@ def Run(dNdlnRpg,dAdlnRpg,dVdlnRpg,rri,iri,rho,LUT,shape_dist,wvl,kys,kys_sizes)
 		output_data['amb_RRI_unitless'][i_mode,:,:] = rri[mode]
 		output_data['amb_IRI_unitless'][i_mode,:,:] = iri[mode]
 		iw = 0
+		has_nonzero_shape = np.any(np.asarray(shape_dist[mode]) != 0)
 		for w in wvl:
 			ishape = 0
 			for shp in LUT[mode]:
+				if shape_dist[mode][ishape] == 0 and has_nonzero_shape:
+					ishape += 1
+					continue
 				Results = run_LUT(w,"extended",rri[mode][iw,:],iri[mode][iw,:],dvdlnr.T,LUT[mode][shp])#,
 				arrstack = np.stack((output_data['amb_ext_coef_Mm-1'][i_mode,iw,:],Results['extinction_coefficient'] * shape_dist[mode][ishape]))
 				output_data['amb_ext_coef_Mm-1'][i_mode,iw,:] = np.nansum(arrstack,axis=0)

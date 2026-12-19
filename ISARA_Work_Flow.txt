@@ -168,7 +168,12 @@ Ambient-product generation and external-closure analysis are now run from JSON
 configuration files instead of the interactive prompt sequences shown in the
 historical examples below. From the ISARA_code repository, run:
 
-    python ISARA_Workflow.py --ambient ACTIVATE/configs/ambient_sphere_all_flights.json ACTIVATE/configs/ambient_inverse_tophat_seasalt_all_flights.json ACTIVATE/configs/ambient_inverse_tophat_dust_all_flights.json --external ACTIVATE/configs/external_closure_all_flights.json
+    python ISARA_Workflow.py --ambient ACTIVATE/configs/ambient_combined_all_flights.json --external ACTIVATE/configs/external_closure_all_flights.json
+
+This command runs only ambient generation and external closure; it does not
+rerun retrieval, collation, or internal closure. The ACTIVATE external-closure
+configuration uses the 15 km spatial and 6 minute temporal collocation
+limits found in the archived comparison.
 
 The launcher can also prompt for the ambient and external-closure config file
 paths when run without command-line arguments. Ambient configs specify retrieval
@@ -180,13 +185,19 @@ retrieval files and available periods of interest; specify YYYYMMDD values to
 limit a run. data_root is the campaign-data root; campaign subdirectories are
 relative to the campaign directory unless absolute. The supplied configs are
 stored in ACTIVATE/configs, write to the configured AmbientDataFiles and
-ExternalClosure directories. Before each workflow stage starts, it removes
-previous generated files matching that stage's output patterns from its output location;
-input files, unrelated outputs, and subdirectories are preserved. Ambient
-cleanup respects configured flight-date filters.
+ExternalClosure directories. The combined ambient file uses a coarse_assumption
+coordinate for spherical, equiprobable sea-salt, and inverse-top-hat dust
+results. The external-closure stage removes previous generated files matching
+its output patterns; combined ambient generation replaces only successfully
+generated output files. Input files and unrelated outputs are preserved.
 External closure also saves a top-down profile-location figure for each match,
 using the mean in-situ latitude/longitude and labeling great-circle distances
 to the HSRL-2 and RSP profiles in kilometers.
+The effective-radius profile panel distinguishes in-situ fine and accumulation
+values from the RSP fine-mode retrieval.
+The shaded band on closure comparison plots is centered on the 1-to-1 line.
+Its half-width is the 95th percentile of the observed absolute paired
+differences; it describes sample agreement, not a confidence interval.
 
 PACEPAX all-flight configs are in PACEPAX/configs. Generate the ambient
 products and run the multi-model external closure with:

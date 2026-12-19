@@ -18,7 +18,7 @@ import h5py
 import numpy as np
 from workflow_config import filter_filenames_by_date, load_config, remove_generated_files
 
-def Run(config_path=None):
+def Run(config_path=None, *, _config=None, _input_file=None, _capture=None):
     """
     Saves a dictionary file of each of the merged data files in source directory that includes ISARA retrievals of CRI and kappa. Dictionary includes metadata for netCDF compliancy.
 
@@ -36,7 +36,7 @@ def Run(config_path=None):
     * ``datetime``
     * ``h5py``
     """   
-    config = load_config(
+    config = _config if _config is not None else load_config(
       config_path,
       (
         "campaign",
@@ -58,6 +58,9 @@ def Run(config_path=None):
       ),
       "ambient-products",
     )
+    if _config is None and "coarse_assumptions" in config:
+      from ambient_combined import generate_combined
+      return generate_combined(config_path, config, Run)
     data_root = config["_data_root"]
     camp_name = config["campaign"]
     camp_name_lower = camp_name.lower()
@@ -272,6 +275,8 @@ def Run(config_path=None):
       insitu_Filename,
       config.get("flight_dates", []),
     )
+    if _input_file is not None:
+      insitu_Filename = [f for f in insitu_Filename if f == _input_file]
     if not insitu_Filename:
       raise FileNotFoundError(
         f"No retrieval files matched prefix {inputput_filename_suffix!r} "
@@ -279,15 +284,18 @@ def Run(config_path=None):
       )
     LUT_output_variables_fine = {}
     fine_shap_dist_ary = np.array([1])
+    coarse_lut_files = []
     if (coarse_shape_distribution == "no"):
       LUT_output_variables_coarse = {}
       LUT_file_num = 0
       coarse_shap_dist_ary = np.array([1])
       if LUT_c.__contains__("_Twomey"):
+        coarse_lut_files = [LUT_c]
         LUT_output_variables_coarse[LUT_file_num] = initialize_spheres(str(data_root / "LUT_data" / LUT_c))
         LUT_output_variables_fine[LUT_file_num] = LUT_output_variables_coarse[LUT_file_num]
         LUT_f = LUT_c
       else:
+        coarse_lut_files = [LUT_c]
         coarse_lut_dir = data_root / "LUT_data" / LUT_c
         if not coarse_lut_dir.is_dir():
           raise FileNotFoundError(f"Coarse-mode LUT directory does not exist: {coarse_lut_dir}")
@@ -316,18 +324,20 @@ def Run(config_path=None):
       if not coarse_lut_dir.is_dir():
         raise FileNotFoundError(f"Coarse-mode LUT directory does not exist: {coarse_lut_dir}")
       for f in os.listdir(coarse_lut_dir):
+        coarse_lut_files.append(f)
         LUT_output_variables_coarse[LUT_file_num] = initialize_spheroids(str(coarse_lut_dir / f))
         if f.__contains__("1.000"):
           LUT_f = f
           LUT_output_variables_fine[0] = LUT_output_variables_coarse[LUT_file_num]
         LUT_file_num += 1   
 
-    remove_generated_files(
-        output_dir,
-        prefixes=(f"{output_filename_suffix}_Analysis_",),
-        suffixes=(".nc",),
-        include_tokens=config.get("flight_dates") or None,
-    )
+    if _capture is None:
+      remove_generated_files(
+          output_dir,
+          prefixes=(f"{output_filename_suffix}_Analysis_",),
+          suffixes=(".nc",),
+          include_tokens=config.get("flight_dates") or None,
+      )
 
     for f in insitu_Filename:
       print(f)
@@ -559,7 +569,17 @@ def Run(config_path=None):
               AmbPrps[i_bulk]['amb_back_coef_Mm-1.sr-1'] = np.nansum(AmbPrps_mode['amb_back_coef_Mm-1.sr-1'][lim,...],axis=0)
               sca_cf =  np.nansum(AmbPrps_mode['amb_sca_coef_Mm-1'][lim,...],axis=0)
               AmbPrps[i_bulk]['amb_lidar_ratio_sr'] = AmbPrps[i_bulk]['amb_ext_coef_Mm-1'] / AmbPrps[i_bulk]['amb_back_coef_Mm-1.sr-1']
-              AmbPrps[i_bulk]["amb_v_eff_unitless"] = (AmbPrps_mode["amb_v_eff_unitless"][lim[0],...]+1) * (AmbPrps_mode["amb_A_um2.cm-3"][lim[0],...]) / (AmbPrps_mode["amb_r_eff_um"][lim[0],...]**2)
+              mode_area = AmbPrps_mode["amb_A_um2.cm-3"][lim,...]
+              mode_reff = AmbPrps_mode["amb_r_eff_um"][lim,...]
+              mode_veff = AmbPrps_mode["amb_v_eff_unitless"][lim,...]
+              AmbPrps[i_bulk]["amb_v_eff_unitless"] = (
+                Calculate_Ambient_Properties._combine_effective_variance(
+                  mode_area,
+                  mode_reff,
+                  mode_veff,
+                  AmbPrps[i_bulk]["amb_r_eff_um"],
+                )
+              )
               AmbPrps[i_bulk]['amb_asym_unitless'] = AmbPrps_mode['amb_asym_unitless'][lim[0],...] * AmbPrps_mode['amb_sca_coef_Mm-1'][lim[0],...]
               AmbPrps[i_bulk]['amb_RRI_unitless'] = AmbPrps_mode['amb_RRI_unitless'][lim[0],...] * AmbPrps_mode["amb_V_um3.cm-3"][lim[0],...]
               AmbPrps[i_bulk]['amb_IRI_unitless'] = AmbPrps_mode['amb_IRI_unitless'][lim[0],...] * AmbPrps_mode["amb_V_um3.cm-3"][lim[0],...]
@@ -574,7 +594,6 @@ def Run(config_path=None):
               ldr_denominator = np.sum(ldr_weights, axis=0)
               AmbPrps[i_bulk]['amb_LDR_unitless'] = np.full_like(ldr_numerator, np.nan)
               for i_mode in lim[1:]:
-                AmbPrps[i_bulk]["amb_v_eff_unitless"] += (AmbPrps_mode["amb_v_eff_unitless"][i_mode,...]+1) * (AmbPrps_mode["amb_A_um2.cm-3"][i_mode,...]) / (AmbPrps_mode["amb_r_eff_um"][i_mode,...]**2)
                 AmbPrps[i_bulk]['amb_asym_unitless'] += AmbPrps_mode['amb_asym_unitless'][i_mode,...] * AmbPrps_mode['amb_sca_coef_Mm-1'][i_mode,...]
                 AmbPrps[i_bulk]['amb_RRI_unitless'] += AmbPrps_mode['amb_RRI_unitless'][i_mode,...] * AmbPrps_mode["amb_V_um3.cm-3"][i_mode,...]
                 AmbPrps[i_bulk]['amb_IRI_unitless'] += AmbPrps_mode['amb_IRI_unitless'][i_mode,...] * AmbPrps_mode["amb_V_um3.cm-3"][i_mode,...]
@@ -584,8 +603,6 @@ def Run(config_path=None):
                 out=AmbPrps[i_bulk]['amb_LDR_unitless'],
                 where=ldr_denominator != 0,
               )
-              AmbPrps[i_bulk]["amb_v_eff_unitless"] *= (AmbPrps[i_bulk]["amb_r_eff_um"]**2)/AmbPrps[i_bulk]["amb_A_um2.cm-3"]
-              AmbPrps[i_bulk]["amb_v_eff_unitless"] += -1  
               AmbPrps[i_bulk]['amb_asym_unitless'] /= sca_cf
               AmbPrps[i_bulk]['amb_RRI_unitless'] /= AmbPrps[i_bulk]["amb_V_um3.cm-3"]
               AmbPrps[i_bulk]['amb_IRI_unitless'] /= AmbPrps[i_bulk]["amb_V_um3.cm-3"]
@@ -616,6 +633,10 @@ def Run(config_path=None):
           GlobParams['project'] = 'In-Situ Aerosol Retrieval Algorithm (ISARA)'
           GlobParams['references'] = '10.5194/egusphere-2025-3088'
           GlobParams['source'] = f'Derived using the methods outlined in 10.5194/egusphere-2025-3088. The {LUT_f} and {LUT_c} files were used for the fine- and coarse-mode aerosol, respectively.'
+          GlobParams['coarse_lut_files_in_weight_order'] = ", ".join(coarse_lut_files)
+          GlobParams['coarse_shape_weights_in_lut_order'] = ", ".join(
+            str(float(weight)) for weight in coarse_shap_dist_ary
+          )
           GlobParams['time_coverage_end'] = fmtdatetime_Stop[0].astype(str)
           GlobParams['time_coverage_resolution'] = resolution
           GlobParams['time_coverage_start'] = fmtdatetime_Start[-1].astype(str)
@@ -1122,4 +1143,11 @@ def Run(config_path=None):
               Output_Filename = output_dir / f"{output_filename_suffix}_Analysis_{Date}_R{revision_number}_{flight_number}.nc"
           else:   
               Output_Filename = output_dir / f"{output_filename_suffix}_Analysis_{Date}_R{revision_number}.nc"
-          ncwrite(str(Output_Filename), OP_Dictionary, dims, GlobParams)
+          if _capture is None:
+            ncwrite(str(Output_Filename), OP_Dictionary, dims, GlobParams)
+          else:
+            scenario_keys = [
+              f'{bulk_shortnames[bulkname]}_{key}'
+              for bulkname in bulk_names for key in AmbPrps[bulkname]
+            ]
+            _capture(str(Output_Filename), OP_Dictionary, dims, GlobParams, scenario_keys)

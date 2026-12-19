@@ -1,0 +1,63 @@
+{
+  "data_root": "B:\\ISARA_Repo\\ISARA_data_files",
+  "campaign": "ACTIVATE",
+  "doi": "10.5067/ASDC/SUBORBITAL/ACTIVATE/Analysis/ISARA_1",
+  "retrieval_subdirectory": "Retrievals\\SMPS",
+  "retrieval_prefix": "-activate-large-smps",
+  "output_subdirectory": "AmbientDataFiles\\combined",
+  "reference_platform": "hu25",
+  "revision": "7",
+  "update_description": "R7 combined coarse-assumption ambient product.",
+  "flight_dates": [],
+  "coarse_shape_distribution": false,
+  "coarse_lut": "AerosolLUT_1000_100_0.355_650bins_2325CRI_ln2rKr_Twomey.dat",
+  "shape_distribution_file": null,
+  "coarse_kappa": 0.0,
+  "coarse_cri_wavelength_dependent": false,
+  "coarse_rri": 1.33,
+  "coarse_iri": 0.0,
+  "num_scattering_angles": 180,
+  "relative_humidity_variable": "RHw_DLH_DISKIN_",
+  "coarse_probe": {
+    "enabled": true,
+    "instruments": ["CAS", "CDP", "FCDP"],
+    "upper_size_um": 20.0,
+    "lower_size_um": 1.0
+  },
+  "aps_inlet_correction": {
+    "enabled": false,
+    "parameters": null
+  },
+  "coarse_assumptions": [
+    {
+      "name": "sphere",
+      "coarse_shape_distribution": false,
+      "coarse_lut": "AerosolLUT_1000_100_0.355_650bins_2325CRI_ln2rKr_Twomey.dat",
+      "shape_distribution_file": null,
+      "coarse_kappa": 0.0,
+      "coarse_cri_wavelength_dependent": false,
+      "coarse_rri": 1.33,
+      "coarse_iri": 0.0
+    },
+    {
+      "name": "sea_salt",
+      "coarse_shape_distribution": true,
+      "coarse_lut": "KERNEL_n22k16_181_123",
+      "shape_distribution_file": "equiprobable",
+      "coarse_kappa": 0.0,
+      "coarse_cri_wavelength_dependent": false,
+      "coarse_rri": 1.52,
+      "coarse_iri": 0.00000001
+    },
+    {
+      "name": "dust",
+      "coarse_shape_distribution": true,
+      "coarse_lut": "KERNEL_n22k16_181_123",
+      "shape_distribution_file": "inverse_tophat",
+      "coarse_kappa": 0.1,
+      "coarse_cri_wavelength_dependent": false,
+      "coarse_rri": 1.52,
+      "coarse_iri": 0.0043
+    }
+  ]
+}

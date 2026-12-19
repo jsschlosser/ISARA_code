@@ -46,5 +46,38 @@ class RegressionConfidenceBandTests(unittest.TestCase):
             plt.close(figure)
 
 
+class IdentityAgreementBandTests(unittest.TestCase):
+    def test_band_is_centered_on_identity_and_covers_absolute_differences(self):
+        x = np.arange(20, dtype=float)
+        y = x + np.arange(1, 21, dtype=float)
+        x_band, lower, upper = Stats_Code.IdentityAgreementBand(
+            np.append(x, np.nan), np.append(y, 1000)
+        )
+        np.testing.assert_allclose((lower + upper) / 2, x_band)
+        np.testing.assert_allclose(upper - x_band, 20)
+        self.assertGreaterEqual(np.mean(np.abs(y - x) <= upper[0] - x_band[0]), 0.95)
+
+    def test_invalid_or_insufficient_data(self):
+        self.assertIsNone(Stats_Code.IdentityAgreementBand([1], [1]))
+        self.assertIsNone(Stats_Code.IdentityAgreementBand([1, 1], [1, 2]))
+        with self.assertRaisesRegex(ValueError, "same number"):
+            Stats_Code.IdentityAgreementBand([1, 2], [1])
+        with self.assertRaisesRegex(ValueError, "between 0 and 1"):
+            Stats_Code.IdentityAgreementBand([1, 2], [1, 2], coverage=1)
+
+    def test_plot_uses_agreement_label_without_adding_a_fit(self):
+        figure, axis = plt.subplots()
+        try:
+            axis.plot([0, 2], [0, 2], "--")
+            self.assertTrue(Stats_Code.AddIdentityAgreementBand(
+                axis, [0, 1, 2], [1, 1.8, 3.2], show_legend=True
+            ))
+            self.assertEqual(len(axis.lines), 1)
+            self.assertEqual(len(axis.collections), 1)
+            self.assertIn("agreement", axis.get_legend().get_texts()[0].get_text())
+        finally:
+            plt.close(figure)
+
+
 if __name__ == "__main__":
     unittest.main()

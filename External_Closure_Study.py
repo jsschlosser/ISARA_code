@@ -618,8 +618,10 @@ def Run(config_path=None):
             ColmData['max_lon_IS'] = None
             ColmData['lon_RSP'] = None
             ColmData['Collocated_accumulation_reff_IS_um'] =None
+            ColmData['Collocated_fine_reff_IS_um'] =None
             ColmData['Collocated_fine_reff_RSP_um'] =None
             ColmData['Collocated_accumulation_veff_IS'] =None
+            ColmData['Collocated_fine_veff_IS'] =None
             ColmData['Collocated_fine_veff_RSP'] =None  
             ColmData['Collocated_coarse_reff_IS_um'] =None
             ColmData['Collocated_coarse_reff_RSP_um'] =None
@@ -642,8 +644,10 @@ def Run(config_path=None):
 
             ColmStd = {}
             ColmStd['Collocated_accumulation_reff_IS_um'] =None
+            ColmStd['Collocated_fine_reff_IS_um'] =None
             ColmStd['Collocated_fine_reff_RSP_um'] =None
             ColmStd['Collocated_accumulation_veff_IS'] =None
+            ColmStd['Collocated_fine_veff_IS'] =None
             ColmStd['Collocated_fine_veff_RSP'] =None  
             ColmStd['Collocated_coarse_reff_IS_um'] =None
             ColmStd['Collocated_coarse_reff_RSP_um'] =None
@@ -686,8 +690,8 @@ def Run(config_path=None):
                 for key2 in ColmStd:
                     ColmStd_trimed[key2] = ColmStd[key2][theflg]                  
                 x_col = {}
-                x_col['fine_reff'] = ColmData_trimed['Collocated_accumulation_reff_IS_um']
-                x_col['fine_veff'] = ColmData_trimed['Collocated_accumulation_veff_IS']
+                x_col['fine_reff'] = ColmData_trimed['Collocated_fine_reff_IS_um']
+                x_col['fine_veff'] = ColmData_trimed['Collocated_fine_veff_IS']
                 x_col['coarse_reff'] = ColmData_trimed['Collocated_coarse_reff_IS_um']
                 x_col['coarse_veff'] = ColmData_trimed['Collocated_coarse_veff_IS']            
                 x_col['fine_ssa_532_large'] =ColmData_trimed['Collocated_fine_ssa_LARGE']
@@ -699,8 +703,8 @@ def Run(config_path=None):
                 x_col['optical_N'] = ColmData_trimed['Collocated_optical_N_IS_cm-3']
                 x_col['accumulation_kext'] = ColmData_trimed['Collocated_accumulation_kext_IS_um2']
                 sdx_col = {}
-                sdx_col['fine_reff'] = ColmStd_trimed['Collocated_accumulation_reff_IS_um']
-                sdx_col['fine_veff'] = ColmStd_trimed['Collocated_accumulation_veff_IS']
+                sdx_col['fine_reff'] = ColmStd_trimed['Collocated_fine_reff_IS_um']
+                sdx_col['fine_veff'] = ColmStd_trimed['Collocated_fine_veff_IS']
                 sdx_col['coarse_reff'] = ColmStd_trimed['Collocated_coarse_reff_IS_um']
                 sdx_col['coarse_veff'] = ColmStd_trimed['Collocated_coarse_veff_IS']            
                 sdx_col['fine_ssa_532_large'] =ColmStd_trimed['Collocated_fine_ssa_LARGE']
@@ -758,6 +762,24 @@ def Run(config_path=None):
     #                rb = np.divide(dif_ary,mean_ary)
                     colnames = ",".join([colnames,f"in-situ_{key3},RSP_{key3},in-situ_stdev_{key3},RSP_stdev_{key3}"])
                     str_data =  np.column_stack((str_data,x_col[key3],y_col[key3],sdx_col[key3],sdy_col[key3]))     
+                colnames = ",".join(
+                    [
+                        colnames,
+                        "in-situ_accumulation_reff_um",
+                        "in-situ_stdev_accumulation_reff_um",
+                        "in-situ_accumulation_veff",
+                        "in-situ_stdev_accumulation_veff",
+                    ]
+                )
+                str_data = np.column_stack(
+                    (
+                        str_data,
+                        ColmData_trimed['Collocated_accumulation_reff_IS_um'],
+                        ColmStd_trimed['Collocated_accumulation_reff_IS_um'],
+                        ColmData_trimed['Collocated_accumulation_veff_IS'],
+                        ColmStd_trimed['Collocated_accumulation_veff_IS'],
+                    )
+                )
 
                 columndata_filename[cntlmt] = f"{filename_prefix}-External_Closure_Column_Data_{sep_dist}km_{sep_time}min_{cntlmt}.csv"               
                 with open(columndata_filename[cntlmt], 'w') as f:
@@ -906,7 +928,7 @@ def Run(config_path=None):
 
                     im = ax2.scatter(x,y,ms,a/1000,cmap=plt.get_cmap('jet',10),zorder=2)
                     ax2.plot(ytks,ytks,'--',color='xkcd:fuchsia',zorder=3,lw=1.5)      
-                    Stats_Code.AddRegressionConfidenceBand(
+                    Stats_Code.AddIdentityAgreementBand(
                         ax2, x, y, show_legend=True
                     )
                     ax2.set_ylabel(f"{instlbls[key3]} {lbls[key3]}", fontsize=fs) # set xaxis label 
@@ -1001,7 +1023,7 @@ def Run(config_path=None):
                         ax2[j1,j2].plot(x,y,marker=PLT_shapes[j0], color=PLT_colors[j0], linestyle='none', markeredgewidth=1.5, markersize=7.5, markeredgecolor='k', zorder=zordr)  
                         j0 += 1
                     fit_color = gry if cntlmt == 0 else PLT_colors[1]
-                    Stats_Code.AddRegressionConfidenceBand(
+                    Stats_Code.AddIdentityAgreementBand(
                         ax2[j1,j2],
                         x,
                         y,

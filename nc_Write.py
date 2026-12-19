@@ -45,67 +45,32 @@ def cf19(data_path, data, Dims, GlobParams):
     """
     #Opening a file, creating a new Dataset 
 
-    try: ncfile.close()  # just to be safe, make sure dataset is not already open.
-    except: pass
-    ncfile = Dataset(data_path,mode='w',format=GlobParams['format']) 
-    #print(ncfile)   
-
-    #Creating dimensions 
-    for dim_key in Dims:    
-        a_dim = ncfile.createDimension(dim_key, Dims[dim_key])
-
-    #time_dim = ncfile.createDimension('time', Dims['time'])     # latitude axis
-    for dimensions in ncfile.dimensions.items():
-        print(dimensions)  
-
-    #Creating attributes 
-    ncfile.setncatts(GlobParams)
-
-    for key, values in data.items():
-        if isinstance(values,dict):
-            for k_dicts in values:
-                #print(k_dicts)
-                if k_dicts == 'GlobalAttributes':
-                    ncfile.setncatts(values[k_dicts])
-        elif isinstance(values,str):
-            values
-        else:   
-            if np.logical_not(key.startswith("dndlogdp_bin")):
-                if (np.logical_not(key.startswith("dp"))):
-                    values_shape = np.array(values.shape)
-                    key2 = key.split('_')
-                    if len(key2)>1:
-                        var_name = '_'.join(key2[0:-1])
-                    else:
-                        var_name = key
-                    var_dir = data['SourceFlag'][key] 
-                    if var_dir == '':
-                        var_dirname = var_name
-                        shap_keys = var_name
-                    else:
-                        var_dirname = f'{var_dir}/{var_name}'
-                        shap_keys = data['Dims'][key]       
-                    if values.dtype=='float64':
-                        a = ncfile.createVariable(var_dirname, 'f4', shap_keys,zlib=True,complevel=4)
-                    elif values.dtype=='int64':
-                        a = ncfile.createVariable(var_dirname, 'i4', shap_keys,zlib=True,complevel=4)
-                    else:
-                        a = ncfile.createVariable(var_dirname, values.dtype, shap_keys,zlib=True,complevel=4)       
-                    for key3 in data['VariableAttributes'][key]:
-                        if data['VariableAttributes'][key][key3] == 'unitless':
-                            data['VariableAttributes'][key][key3] = '1'                        
-                        a.UnusedNameAttribute = data['VariableAttributes'][key][key3]       
-                        a.renameAttribute("UnusedNameAttribute", key3)
-                    if len(data[key].shape)==1:    
-                        a[:] = values
-                    elif len(data[key].shape)==2:
-                        a[:,:] = values
-                    elif len(data[key].shape)==3:    
-                        a[:,:,:] = values
-    # first print the Dataset object to see what we've got
-    print(ncfile)
-    # close the Dataset.
-    ncfile.close(); print('Dataset is closed!')
+    with Dataset(data_path, mode='w', format=GlobParams['format']) as ncfile:
+        for dim_key in Dims:
+            ncfile.createDimension(dim_key, Dims[dim_key])
+        ncfile.setncatts(GlobParams)
+        for key, values in data.items():
+            if isinstance(values, dict):
+                if 'GlobalAttributes' in values:
+                    ncfile.setncatts(values['GlobalAttributes'])
+                continue
+            if isinstance(values, str) or key.startswith(("dndlogdp_bin", "dp")):
+                continue
+            key_parts = key.split('_')
+            var_name = '_'.join(key_parts[:-1]) if len(key_parts) > 1 else key
+            var_dir = data['SourceFlag'][key]
+            var_dirname = f'{var_dir}/{var_name}' if var_dir else var_name
+            shap_keys = data['Dims'][key] if var_dir else data['Dims'].get(key, var_name)
+            dtype = 'f4' if values.dtype == 'float64' else (
+                'i4' if values.dtype == 'int64' else values.dtype
+            )
+            a = ncfile.createVariable(var_dirname, dtype, shap_keys, zlib=True, complevel=4)
+            for name, value in data['VariableAttributes'][key].items():
+                if isinstance(value, str) and value == 'unitless':
+                    value = '1'
+                a.UnusedNameAttribute = value
+                a.renameAttribute("UnusedNameAttribute", name)
+            a[...] = values
 
 if __name__ == "__main__":
     # 1. Setup sample system dimensions

@@ -56,6 +56,40 @@ def AddRegressionConfidenceBand(ax, x, y, color="tab:blue", show_legend=False):
 	return True
 
 
+def IdentityAgreementBand(x, y, coverage=0.95, points=200):
+	"""Return an empirical absolute-difference band centered on the 1:1 line."""
+	x = np.asarray(x, dtype=float).reshape(-1)
+	y = np.asarray(y, dtype=float).reshape(-1)
+	if x.size != y.size:
+		raise ValueError("x and y must contain the same number of observations.")
+	if not 0 < coverage < 1:
+		raise ValueError("coverage must be between 0 and 1.")
+	valid = np.isfinite(x) & np.isfinite(y)
+	x = x[valid]
+	y = y[valid]
+	if x.size < 2 or np.min(x) == np.max(x):
+		return None
+
+	margin = np.quantile(np.abs(y - x), coverage, method="higher")
+	x_band = np.linspace(np.min(x), np.max(x), points)
+	return x_band, x_band - margin, x_band + margin
+
+
+def AddIdentityAgreementBand(ax, x, y, color="tab:blue", show_legend=False):
+	"""Shade the empirical 95% absolute-difference band around the 1:1 line."""
+	band = IdentityAgreementBand(x, y)
+	if band is None:
+		return False
+	x_band, lower, upper = band
+	ax.fill_between(
+		x_band, lower, upper, color=color, alpha=0.2, zorder=1.5,
+		label="Empirical 95% agreement band" if show_legend else "_nolegend_",
+	)
+	if show_legend:
+		ax.legend(frameon=False, loc="best")
+	return True
+
+
 def Comparison(x,y,prctils):
 	"""
 	Calculate closure statistics between two measurements of the same property. This procedure filters out missing values internally and computes key statistical indicators to evaluate the agreement between two 1-D arrays.

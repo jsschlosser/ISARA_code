@@ -15,7 +15,7 @@ Copyright
 Environmental Setup
 -------------------
 
-1) Install dependencies listed in requirements.txt. SizeDistMerge is maintained separately at https://github.com/bochens/SizeDistMerge; install it from its repository following that project's instructions.
+1) Install dependencies listed in requirements.txt, including SizeDistMerge from https://github.com/bochens/SizeDistMerge.
 
 2) Create directory for code and data files.
 	.. code-block:: console
@@ -66,11 +66,13 @@ inputs, unrelated files, and subdirectories are preserved.
 
 The prompt-based sequences below are retained as a historical reference.
 
-The internal, synthetic and external closure 1-to-1 comparison plots show a
-fitted linear relationship with a shaded pointwise 95% confidence interval
-for the fitted mean. The dashed diagonal remains the exact 1-to-1 reference;
-the confidence band is omitted when fewer than three finite pairs or no
-variation in the x values are available.
+The internal, synthetic and external closure 1-to-1 comparison plots show an
+empirical 95% agreement band around the dashed 1-to-1 reference. Its constant
+half-width is the 95th percentile of the absolute paired differences, rounded
+up to an observed value, and it spans the observed x range. It describes the
+displayed sample, not a confidence interval or guaranteed prediction interval.
+The band is omitted when fewer than two finite pairs or no variation in x are
+available.
 
 1) Perform ISARA with in-situ data:
 	.. code-block:: console
@@ -216,27 +218,80 @@ omitted:
 
 .. code-block:: console
 
-   python ISARA_Workflow.py --ambient ACTIVATE/configs/ambient_sphere_all_flights.json ACTIVATE/configs/ambient_inverse_tophat_seasalt_all_flights.json ACTIVATE/configs/ambient_inverse_tophat_dust_all_flights.json --external ACTIVATE/configs/external_closure_all_flights.json
+   python ISARA_Workflow.py --ambient ACTIVATE/configs/ambient_combined_all_flights.json --external ACTIVATE/configs/external_closure_all_flights.json
 
-Each ambient JSON file defines its retrieval-name prefix, coarse-mode model,
-input and output subdirectories, and optional flight-date filter. The
-external-closure JSON file defines the three ambient-product locations, RSP,
+This command runs only ambient-product generation and external closure; it
+does not rerun retrieval, collation, or internal closure. The supplied ACTIVATE
+external-closure configuration uses the archived comparison's limits of
+15 km spatial separation and 6 minutes temporal separation. To rerun only
+external closure using existing ambient products, omit the ``--ambient``
+arguments and pass ``--external`` with the desired configuration file.
+
+The combined ambient JSON defines its retrieval-name prefix, three coarse-mode
+assumptions, input and output subdirectories, and optional flight-date filter.
+Each flight or separately recorded flight leg produces one NetCDF file. The
+``coarse_assumption`` coordinate
+identifies sphere, equiprobable sea-salt spheroids, and inverse-top-hat dust
+spheroids, respectively. Ambient mode properties have this additional
+dimension; shared source measurements and size-distribution inputs are stored
+once. Global and variable attributes describe the assumptions, and the global
+revision history records R0--R7. The three alternatives are not composition
+fractions. Legacy single-assumption configurations remain usable.
+Spheroid weights are applied in the LUT directory's listing order, as in the
+legacy generator; the CSV ``LUT_ID`` column is not used for matching. Each
+combined file records the actual LUT order and corresponding weights in its
+global attributes. Verify this order against the intended distribution when
+moving or regenerating the lookup tables.
+
+The external-closure JSON file defines the three ambient-product locations, RSP,
 HSRL and periods-of-interest directories, matching tolerances and output
-directory. Set ``data_root`` to the campaign-data root; configured
+directory. For combined products, all three locations point to the same
+directory; older separate products are also supported. Set ``data_root`` to the campaign-data root; configured
 subdirectories are relative to the campaign directory. The supplied all-flight
 configs process every retrieval file matching the configured mission and
 retrieval prefix, and every available period-of-interest date. Set
 ``flight_dates`` to a list of ``YYYYMMDD`` strings to limit a run; an empty list
 means all available flights. Ambient outputs use the configured
-``AmbientDataFiles/<product>`` directories, and external-closure outputs use
+``AmbientDataFiles/combined`` directory, and external-closure outputs use
 ``ExternalClosure/Sphere_kappa0-cri1-33``. Before execution, each stage removes
-previous generated files matching that stage's output patterns; source inputs,
-unrelated files, and subdirectories are preserved. For a date-filtered ambient
-run, cleanup is limited to output files for those dates. Figures are saved
+previous generated external-closure files matching that stage's output patterns;
+source inputs, unrelated files, and subdirectories are preserved. Combined
+ambient products replace only their corresponding output files after successful
+generation. Figures are saved
 without opening plot windows by default; set ``show_figures`` to ``true`` to
 display them interactively. Each matched profile also produces a top-down
 longitude/latitude figure showing the mean in-situ profile location and the
 HSRL-2 and RSP profile locations, with great-circle distances labeled in km.
+The effective-radius profile panel labels in-situ fine and accumulation
+values separately from the RSP fine-mode retrieval.
+Individual profile figures are saved only when more than five altitude bins
+contain finite paired in-situ and HSRL 532-nm extinction values. This
+figure-only filter does not change all-flight summary selection.
+In-situ and HSRL profiles use the same 150 m altitude intervals, labeled by
+their lower edge. The HSRL-derived particle-shape classification uses those
+same intervals.
+HSRL LDR profiles use same-wavelength extinction-weighted means within each
+altitude bin; the error bars show the weighted sample spread, not measurement
+uncertainty. Only paired finite LDR and positive finite extinction values
+are used. The reported column mean uses the same weights across all bins.
+Extinction-weighted LDR is a diagnostic average, not necessarily the
+depolarization ratio of a combined backscatter signal. HSRL 1064-nm extinction
+is derived using an assumed lidar ratio.
+
+The component profile shows accumulation-mode extinction, fine- and
+accumulation-mode backscatter, and selected total extinction and backscatter
+at 355, 532, and 1064 nm. Coarse-mode extinction and backscatter are
+shown separately for altitude bins selected as sea-salt spheroids, dust
+spheroids, or spheres. The dust and sea-salt curves are alternative
+coarse-mode assumptions selected using HSRL LDR and lidar ratio; they are not
+independently measured composition fractions. Spherical bins include fallbacks
+where classification inputs are missing. Accumulation is 0.1--1 micrometre
+diameter and is part of the fine mode, not an additional contribution to it.
+
+The 532-nm coarse-to-total extinction profile and its column summary use
+binned coarse and total extinction at the same wavelength. The plotted spread
+uses the existing independent-error propagation of the two within-bin sample
+spreads; it does not account for their covariance.
 
 PACEPAX all-flight configurations are stored in ``PACEPAX/configs``. Generate
 the four ambient products and run the sea-salt/dust external-closure study with:

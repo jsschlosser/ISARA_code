@@ -5,16 +5,16 @@
   "primary_aircraft": "KingAir",
   "secondary_aircraft": "Falcon",
   "poi_subdirectory": "FalconLegID",
-  "spherical_ambient_subdirectory": "AmbientDataFiles/Sphere_kappa0-cri1-33",
+  "spherical_ambient_subdirectory": "AmbientDataFiles/combined",
   "nonspherical_ambient_subdirectories": [
-    "AmbientDataFiles/inverse_tophat_kappa0-criSS",
-    "AmbientDataFiles/inverse_tophat_kappa-criDust"
+    "AmbientDataFiles/combined",
+    "AmbientDataFiles/combined"
   ],
   "rsp_subdirectory": "RSP",
   "hsrl_subdirectory": "HSRL",
   "flight_dates": [],
   "spatial_separation_km": [
-    5
+    15
   ],
   "time_separation_minutes": [
     6

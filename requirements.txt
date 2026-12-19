@@ -12,6 +12,7 @@ pip
 probscale
 scikit-learn
 scipy
+sizedistmerge @ git+https://github.com/bochens/SizeDistMerge.git@v0.5.0
 seaborn
 Sphinx
 sphinx_rtd_theme
