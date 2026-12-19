@@ -1,6 +1,8 @@
 import unittest
 
-from external_closure_files import match_files_by_flight_leg, select_latest_flight_files
+from external_closure_files import (
+    match_available_flight_legs, match_files_by_flight_leg, select_latest_flight_files,
+)
 
 
 class ExternalClosureFileMatchingTests(unittest.TestCase):
@@ -44,6 +46,19 @@ class ExternalClosureFileMatchingTests(unittest.TestCase):
 
         with self.assertRaisesRegex(ValueError, "No hsrl file matches flight leg L2"):
             match_files_by_flight_leg(groups)
+
+    def test_available_leg_is_not_lost_when_another_is_missing(self):
+        groups = {
+            "ambient": select_latest_flight_files(["ambient_L2.nc"]),
+            "hsrl": select_latest_flight_files(["hsrl_L1.h5", "hsrl_L2.h5"]),
+            "rsp": select_latest_flight_files(["rsp.h5"]),
+        }
+        matches, skipped = match_available_flight_legs(groups)
+        self.assertEqual(matches, [(2, {
+            "ambient": "ambient_L2.nc", "hsrl": "hsrl_L2.h5", "rsp": "rsp.h5",
+        })])
+        self.assertEqual(skipped[0][0], 1)
+        self.assertIn("ambient", skipped[0][1])
 
     def test_reports_missing_input_group(self):
         groups = {

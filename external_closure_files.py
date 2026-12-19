@@ -68,3 +68,22 @@ def match_files_by_flight_leg(file_groups):
         matches.append((leg, matched_files))
 
     return matches
+
+
+def match_available_flight_legs(file_groups):
+    """Match each available leg independently and return unmatched-leg reasons."""
+    legs = sorted({leg for files in file_groups.values() for leg in files if leg is not None})
+    if not legs:
+        legs = [None]
+    matches = []
+    skipped = []
+    for leg in legs:
+        groups = {
+            name: {key: value for key, value in files.items() if key is None or key == leg}
+            for name, files in file_groups.items()
+        }
+        try:
+            matches.extend(match_files_by_flight_leg(groups))
+        except ValueError as error:
+            skipped.append((leg, str(error)))
+    return matches, skipped

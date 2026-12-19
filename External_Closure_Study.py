@@ -10,7 +10,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 from workflow_config import filter_filenames_by_date, load_config, remove_generated_files
-from external_closure_files import match_files_by_flight_leg, select_latest_flight_files
+from external_closure_files import match_available_flight_legs, select_latest_flight_files
 import matplotlib as mpl
 import matplotlib.pyplot as plt 
 from matplotlib.ticker import MaxNLocator
@@ -286,10 +286,13 @@ def Run(config_path=None):
                     ),
                 }
                 try:
-                    file_matches = match_files_by_flight_leg(file_groups)
+                    file_matches, skipped_legs = match_available_flight_legs(file_groups)
                 except ValueError as error:
                     print(f"Skipping {datstr}: {error}")
                     continue
+                for leg, reason in skipped_legs:
+                    suffix = f" L{leg}" if leg is not None else ""
+                    print(f"Skipping {datstr}{suffix}: {reason}")
                 for leg, files in file_matches:
                     print(files["spherical ambient"])
                     IS1_DirFN = str(spherical_ambient_dir / files["spherical ambient"])

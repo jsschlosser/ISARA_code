@@ -246,7 +246,9 @@ moving or regenerating the lookup tables.
 The external-closure JSON file defines the three ambient-product locations, RSP,
 HSRL and periods-of-interest directories, matching tolerances and output
 directory. For combined products, all three locations point to the same
-directory; older separate products are also supported. Set ``data_root`` to the campaign-data root; configured
+directory; older separate products are also supported. Flight legs with missing
+inputs are reported and skipped independently, so other matching legs on the
+same date can still be compared. Set ``data_root`` to the campaign-data root; configured
 subdirectories are relative to the campaign directory. The supplied all-flight
 configs process every retrieval file matching the configured mission and
 retrieval prefix, and every available period-of-interest date. Set
