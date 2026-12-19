@@ -36,6 +36,20 @@ def _paired_extinction_mask(insitu, hsrl):
     return np.isfinite(insitu) & np.isfinite(hsrl)
 
 
+def _nonnegative_lidar_ratio(values):
+    values = np.ma.asarray(values, dtype=float).filled(np.nan)
+    return np.where(np.isfinite(values) & (values >= 0), values, np.nan)
+
+
+def _cloud_screened_leg_indices(indices, derived, time_count):
+    if "cloud_screen_flag" not in derived:
+        return indices
+    flags = np.asarray(derived["cloud_screen_flag"])
+    if flags.shape != (time_count,) or not np.isin(flags, (0, 1, 2)).all():
+        raise ValueError("cloud_screen_flag must contain one valid status per time.")
+    return indices[flags[indices] != 1]
+
+
 def _plot_profile_has_enough_pairs(insitu, hsrl):
     return np.count_nonzero(_paired_extinction_mask(insitu, hsrl)) > 5
 
@@ -128,7 +142,7 @@ def _read_ambient_derived(dataset, assumption):
             if scenario_index is None:
                 raise ValueError(f"Missing coarse-assumption coordinate for {key}.")
             selection[variable.dimensions.index("coarse_assumption")] = scenario_index
-        output[key] = np.ma.filled(variable[tuple(selection)], np.nan)
+        output[key] = np.ma.asarray(variable[tuple(selection)], dtype=float).filled(np.nan)
     return output
 
 
@@ -167,16 +181,48 @@ def _rebin_extinction_weighted_ldr(altitudes, ldr, extinction, bin_edges):
     return stats, weight_sums
 
 
-def _plot_hsrl_ldr(ax, stats, altitude_km, line_width, colors):
-    for wavelength, color in enumerate(colors):
+def _plot_ldr_profiles(ax, hsrl, insitu, altitude_km, line_width, wavelengths,
+                       hsrl_colors, insitu_colors):
+    for wavelength, hsrl_color, insitu_color, index in zip(
+        wavelengths, hsrl_colors, insitu_colors, range(len(wavelengths))
+    ):
         ax.errorbar(
-            stats[:, wavelength, 0], altitude_km, xerr=stats[:, wavelength, 1],
-            linestyle="none", elinewidth=line_width, ecolor=color, capsize=3,
+            hsrl[:, index, 0], altitude_km, xerr=hsrl[:, index, 1],
+            linestyle="none", elinewidth=line_width, ecolor=hsrl_color, capsize=3,
         )
         ax.plot(
-            stats[:, wavelength, 0], altitude_km, "o", color=color,
+            hsrl[:, index, 0], altitude_km, "D", color=hsrl_color,
             markeredgewidth=1.5, markersize=7.5, markeredgecolor="k",
+            label=f"HSRL-2 {wavelength}",
         )
+        ax.errorbar(
+            insitu[:, index, 0], altitude_km, xerr=insitu[:, index, 1],
+            linestyle="none", elinewidth=line_width, ecolor=insitu_color, capsize=3,
+        )
+        ax.plot(
+            insitu[:, index, 0], altitude_km, "o", color=insitu_color,
+            markeredgewidth=1.5, markersize=7.5, markeredgecolor="k",
+            label=f"ISARA {wavelength}",
+        )
+    ax.legend(fontsize=5.5, loc="upper left", ncol=2, markerscale=0.7,
+              handlelength=1, handletextpad=0.2, columnspacing=0.3, borderpad=0.3,
+              title="Wavelength (nm)", title_fontsize=5.5)
+
+
+def _plot_accumulation_veff(ax, veff, altitude_km, line_width,
+                            rsp_value=None, rsp_uncertainty=None):
+    if rsp_value is not None and np.isfinite(rsp_value):
+        if rsp_uncertainty is not None and np.isfinite(rsp_uncertainty) and rsp_uncertainty >= 0:
+            ax.axvspan(rsp_value - rsp_uncertainty, rsp_value + rsp_uncertainty,
+                       alpha=0.3, color="xkcd:fuchsia")
+        ax.axvline(rsp_value, color="xkcd:fuchsia", linestyle="--",
+                   linewidth=line_width, label="RSP fine")
+    ax.errorbar(
+        veff[:, -1, 0], altitude_km, xerr=veff[:, -1, 1], fmt="o",
+        color="black", markeredgewidth=1.5, markersize=7.5,
+        elinewidth=line_width, capsize=3, linestyle="none", label="ISARA accumulation",
+    )
+    ax.legend(fontsize=6, loc="upper left")
 
 
 def _plot_fine_accumulation_reff(ax, reff, altitude_km, line_width, rsp_value=None, rsp_uncertainty=None):
@@ -747,9 +793,6 @@ def CaseStudy(
     ssa_m = source_dict["ssa_m"]
     ssa_m = np.where(ssa_m == '--', np.nan, ssa_m)
 
-    IDX = np.where((source_dict['LWC']>0.001))#|(source_dict['IceFlag']>0)))[0] # flag all data that is not cloud-free (Nd>5 & LWC>0.001)
-    IDX3 = np.where((source_dict['InletFlag']>0))[0] # flag all data where the inlet is set to the CVI (inlet flag > 0) 
-
     derived_dict_spheres = _read_ambient_derived(IS_Dataset_spheres, "sphere")
     derived_dict_nonspheres = {
         0: _read_ambient_derived(IS_Dataset_nonspheres[0], "sea_salt"),
@@ -794,7 +837,9 @@ def CaseStudy(
         HSRL_data["bsc"][:,:,iwvl] = np.array(HSRL2_Dictionary["DataProducts"][f"{HSRL_wvl[iwvl]}_bsc_cloud_screened"])*pow(10,3) # km-1.sr-1 -> Mm-1.sr-1
         HSRL_data["ldr"][:,:,iwvl] = np.array(HSRL2_Dictionary["DataProducts"][f"{HSRL_wvl[iwvl]}_aer_dep_cloud_screened"])     
         if HSRL_wvl[iwvl] != 1064:
-            HSRL_data["lr"][:,:,iwvl] = np.array(HSRL2_Dictionary["DataProducts"][f"{HSRL_wvl[iwvl]}_Sa"]) # sr   
+            HSRL_data["lr"][:,:,iwvl] = _nonnegative_lidar_ratio(
+                HSRL2_Dictionary["DataProducts"][f"{HSRL_wvl[iwvl]}_Sa"]
+            ) # sr
             HSRL_data["aod"][:,iwvl] = np.squeeze(HSRL2_Dictionary["DataProducts"][f"{HSRL_wvl[iwvl]}_AOT_hi"])
     aotflg = np.where(
         ~np.isfinite(HSRL_data["aod"][:, 0])
@@ -920,7 +965,12 @@ def CaseStudy(
 
         if ((legid.endswith('07'))|(legid.endswith('08'))|(legid.endswith('09'))):
             indx1 = np.where(((source_dict['timestop'] <=legstop)&(source_dict['timestart']>=legstart)))[0]
+            indx1 = _cloud_screened_leg_indices(
+                indx1, derived_dict_spheres, len(source_dict["timestart"])
+            )
             leg_dur = len(indx1)
+            if not leg_dur:
+                continue
             Collocated_data = {}
             Collocated_data["IS_Data"] = {}
             Collocated_data["IS_Data"]["rh"] = source_dict['RH'][indx1]
@@ -1168,7 +1218,7 @@ def CaseStudy(
     wvlclrs_hsrl = np.array(['b','g','r'])
     wvlclrs_is = np.array(['c','y','xkcd:dark red'])
     xtks['reff_f'] = np.arange(0,0.26,0.05)
-    xtks['veff_f'] = np.arange(0,0.4,0.05)
+    xtks['veff_f'] = np.linspace(0,0.5,11)
     xtks['reff_c'] = np.arange(1,4,0.5)
     xtks['veff_c'] = np.arange(0,0.6,0.05)#
     xtks['count'] = np.arange(0,110,10)
@@ -1331,7 +1381,7 @@ def CaseStudy(
         ax0[2,1].set_yticks(ytks, ytklbls)
         fig2_atj = AnchoredText(f"(j)", prop=dict(size=fs), frameon=False, loc='upper right')
         ax0[2,1].set_axisbelow(False)  
-        ax0[2,2].set_xlabel(r'Fine $v_{\rm eff}$', fontsize=fs) # set xaxis label   
+        ax0[2,2].set_xlabel(r'Accumulation $v_{\rm eff}$', fontsize=fs) # set xaxis label
         ax0[2,2].set_ylim(0,6) # cut y-axis off at zero   
         ax0[2,2].set_yticks(ytks, ytklbls)  
         ax0[2,2].set_xlim(xtks['veff_f'][0],xtks['veff_f'][-1])     
@@ -1342,9 +1392,7 @@ def CaseStudy(
         for label in ax0[2,2].get_xticklabels():
             label.set_horizontalalignment('center')
         ytklbls = ytklbls_null
-        xtklbls = ["%0.02f"%ix for ix in xtks['veff_f']]
-        xtklbls[0] = "0"
-        ax0[2,2].set_xticks(xtks['veff_f'][0:-1:3], xtklbls[0:-1:3])
+        ax0[2,2].set_xticks([0, 0.25, 0.5], ["0", "0.25", "0.50"])
         ax0[2,2].set_yticks(ytks, ytklbls)
         fig2_atk = AnchoredText(f"(k)", prop=dict(size=fs), frameon=False, loc='upper right')
         ax0[2,2].set_axisbelow(False)
@@ -2066,12 +2114,10 @@ def CaseStudy(
                 ax0[0,1].errorbar(Alt_Binned_IS_data["crs"][:,0,1,0], altgrid/1000, xerr=Alt_Binned_IS_data["crs"][:,0,1,1], linestyle='none', elinewidth=lw, ecolor='k', capsize=3)        
                 ax0[0,1].plot(Alt_Binned_IS_data["crs"][:,0,1,0], altgrid/1000, 'ok', markeredgewidth=1.5, markersize=7.5, markeredgecolor='k')     #
                 ax0[0,1].add_artist(fig0_atb)
-                _plot_hsrl_ldr(ax0[0,2], Y_alt["ldr"], altgrid/1000, lw, wvlclrs_hsrl)
-                iw = 0
-                for iwvl in range(n_wvl):
-                    ax0[0,2].errorbar(X_alt["ldr"][:,-1,iwvl,0], altgrid/1000, xerr=X_alt["ldr"][:,-1,iwvl,1], linestyle='none', elinewidth=lw, ecolor=wvlclrs_is[iw], capsize=3)      
-                    ax0[0,2].plot(X_alt["ldr"][:,-1,iwvl,0], altgrid/1000, '^', color=wvlclrs_is[iw], markeredgewidth=1.5, markersize=7.5, markeredgecolor='k')     # 
-                    iw += 1 
+                _plot_ldr_profiles(
+                    ax0[0,2], Y_alt["ldr"], X_alt["ldr"][:,-1,:,:],
+                    altgrid/1000, lw, HSRL_wvl, wvlclrs_hsrl, wvlclrs_is,
+                )
                 ax0[0,2].add_artist(fig0_atc)                                      
                 ax0[0,3].errorbar(Alt_Binned_IS_data["rh"][:,0], altgrid/1000, xerr=Alt_Binned_IS_data["rh"][:,1], linestyle='none', elinewidth=lw, ecolor='k', capsize=3)     #
                 ax0[0,3].plot(Alt_Binned_IS_data["rh"][:,0], altgrid/1000, 'ok', markeredgewidth=1.5, markersize=7.5, markeredgecolor='k')
@@ -2152,10 +2198,10 @@ def CaseStudy(
                 ax0[2,1].plot(Alt_Binned_IS_data["reff"][:,1,0], altgrid/1000, 'ok', markeredgewidth=1.5, markersize=7.5, markeredgecolor='k')     #
                 ax0[2,1].legend(fontsize=8, loc='best')
                 ax0[2,1].add_artist(fig2_atj)
-                ax0[2,2].axvspan(rsp_dat["veff"][0]-rsp_dat["veff_unc"][0], rsp_dat["veff"][0]+rsp_dat["veff_unc"][0], alpha=0.3, color='xkcd:fuchsia')
-                ax0[2,2].vlines(rsp_dat["veff"][0],0,10, colors='xkcd:fuchsia', linestyles='dashed',linewidth=lw)           
-                ax0[2,2].errorbar(Alt_Binned_IS_data["veff"][:,0,0], altgrid/1000, xerr=Alt_Binned_IS_data["veff"][:,0,1], linestyle='none', elinewidth=lw, ecolor='k', capsize=3)           
-                ax0[2,2].plot(Alt_Binned_IS_data["veff"][:,0,0], altgrid/1000, 'ok', markeredgewidth=1.5, markersize=7.5, markeredgecolor='k')     #
+                _plot_accumulation_veff(
+                    ax0[2,2], Alt_Binned_IS_data["veff"], altgrid/1000, lw,
+                    rsp_dat["veff"][0], rsp_dat["veff_unc"][0],
+                )
                 ax0[2,2].add_artist(fig2_atk)
                 for rsp_im, label, color, linestyle in rsp_coarse_styles:
                     veff_value = rsp_dat["veff"][rsp_im]
@@ -2192,12 +2238,10 @@ def CaseStudy(
                 ax0[0,1].errorbar(Alt_Binned_IS_data["crs"][:,0,1,0], altgrid/1000, xerr=Alt_Binned_IS_data["crs"][:,0,1,1], linestyle='none', elinewidth=lw, ecolor='k', capsize=3)        
                 ax0[0,1].plot(Alt_Binned_IS_data["crs"][:,0,1,0], altgrid/1000, 'ok', markeredgewidth=1.5, markersize=7.5, markeredgecolor='k')     #
                 ax0[0,1].add_artist(fig0_atb)
-                _plot_hsrl_ldr(ax0[0,2], Y_alt["ldr"], altgrid/1000, lw, wvlclrs_hsrl)
-                iw = 0
-                for iwvl in range(n_wvl):
-                    ax0[0,2].errorbar(X_alt["ldr"][:,-1,iwvl,0], altgrid/1000, xerr=X_alt["ldr"][:,-1,iwvl,1], linestyle='none', elinewidth=lw, ecolor=wvlclrs_is[iw], capsize=3)      
-                    ax0[0,2].plot(X_alt["ldr"][:,-1,iwvl,0], altgrid/1000, '^', color=wvlclrs_is[iw], markeredgewidth=1.5, markersize=7.5, markeredgecolor='k')     # 
-                    iw += 1 
+                _plot_ldr_profiles(
+                    ax0[0,2], Y_alt["ldr"], X_alt["ldr"][:,-1,:,:],
+                    altgrid/1000, lw, HSRL_wvl, wvlclrs_hsrl, wvlclrs_is,
+                )
                 ax0[0,2].add_artist(fig0_atc)                                      
                 ax0[0,3].errorbar(Alt_Binned_IS_data["rh"][:,0], altgrid/1000, xerr=Alt_Binned_IS_data["rh"][:,1], linestyle='none', elinewidth=lw, ecolor='k', capsize=3)     #
                 ax0[0,3].plot(Alt_Binned_IS_data["rh"][:,0], altgrid/1000, 'ok', markeredgewidth=1.5, markersize=7.5, markeredgecolor='k')
@@ -2225,8 +2269,9 @@ def CaseStudy(
                 ax0[2,1].errorbar(Alt_Binned_IS_data["reff"][:,1,0], altgrid/1000, xerr=Alt_Binned_IS_data["reff"][:,1,1], linestyle='none', elinewidth=lw, ecolor='k', capsize=3) 
                 ax0[2,1].plot(Alt_Binned_IS_data["reff"][:,1,0], altgrid/1000, 'ok', markeredgewidth=1.5, markersize=7.5, markeredgecolor='k')     #
                 ax0[2,1].add_artist(fig2_atj)        
-                ax0[2,2].errorbar(Alt_Binned_IS_data["veff"][:,0,0], altgrid/1000, xerr=Alt_Binned_IS_data["veff"][:,0,1], linestyle='none', elinewidth=lw, ecolor='k', capsize=3)           
-                ax0[2,2].plot(Alt_Binned_IS_data["veff"][:,0,0], altgrid/1000, 'ok', markeredgewidth=1.5, markersize=7.5, markeredgecolor='k')     #
+                _plot_accumulation_veff(
+                    ax0[2,2], Alt_Binned_IS_data["veff"], altgrid/1000, lw,
+                )
                 ax0[2,2].add_artist(fig2_atk)       
                 ax0[2,3].errorbar(Alt_Binned_IS_data["veff"][:,1,0], altgrid/1000, xerr=Alt_Binned_IS_data["veff"][:,1,1], linestyle='none', elinewidth=lw, ecolor='k', capsize=3)  #         
                 ax0[2,3].plot(Alt_Binned_IS_data["veff"][:,1,0], altgrid/1000, 'ok', markeredgewidth=1.5, markersize=7.5, markeredgecolor='k')    
@@ -2241,26 +2286,6 @@ def CaseStudy(
             accumulation_veff = Alt_Binned_IS_data["veff"][:, -1, :]
             accumulation_veff_values = accumulation_veff[:, 0]
             accumulation_veff_uncertainties = accumulation_veff[:, 1]
-            finite_accumulation_values = np.isfinite(accumulation_veff_values)
-            if np.any(finite_accumulation_values):
-                accumulation_upper_bounds = (
-                    accumulation_veff_values[finite_accumulation_values]
-                    + np.where(
-                        np.isfinite(
-                            accumulation_veff_uncertainties[finite_accumulation_values]
-                        ),
-                        np.abs(
-                            accumulation_veff_uncertainties[finite_accumulation_values]
-                        ),
-                        0,
-                    )
-                )
-                accumulation_veff_max = max(
-                    0.35,
-                    np.ceil(np.nanmax(accumulation_upper_bounds) * 20) / 20,
-                )
-            else:
-                accumulation_veff_max = 0.35
             fig_accumulation, ax_accumulation = plt.subplots(figsize=(7, 6))
             ax_accumulation.errorbar(
                 accumulation_veff_values,
@@ -2283,7 +2308,7 @@ def CaseStudy(
                 r"Accumulation-mode $v_{\rm eff}$ (ISARA)", fontsize=fs
             )
             ax_accumulation.set_ylabel("Altitude (km)", fontsize=fs)
-            ax_accumulation.set_xlim(0, accumulation_veff_max)
+            ax_accumulation.set_xlim(0, 0.5)
             ax_accumulation.set_ylim(0, 6)
             ax_accumulation.grid(True, linestyle=":", alpha=0.6)
             ax_accumulation.tick_params(direction="in", length=8, width=2)

@@ -82,6 +82,25 @@ class FineAodQualityTests(unittest.TestCase):
 
 
 class HsrlLdrTests(unittest.TestCase):
+    def test_cloud_screen_keeps_unknown_and_legacy_samples(self):
+        indices = np.array([0, 1, 2])
+        selected = procedure._cloud_screened_leg_indices(
+            indices, {"cloud_screen_flag": np.array([0, 1, 2])}, 3
+        )
+        np.testing.assert_array_equal(selected, [0, 2])
+        np.testing.assert_array_equal(procedure._cloud_screened_leg_indices(indices, {}, 3), indices)
+        with self.assertRaises(ValueError):
+            procedure._cloud_screened_leg_indices(indices, {"cloud_screen_flag": [0, 1, np.nan]}, 3)
+
+    def test_negative_lidar_ratios_are_removed_before_averaging(self):
+        ratios = procedure._nonnegative_lidar_ratio(
+            np.array([[-10.0, 20.0], [30.0, np.inf], [0.0, np.nan]])
+        )
+        np.testing.assert_allclose(np.nanmean(ratios, axis=0), [15, 20])
+        self.assertTrue(np.isnan(ratios[0, 0]))
+        masked = procedure._nonnegative_lidar_ratio(np.ma.array([10.0], mask=[True]))
+        self.assertTrue(np.isnan(masked[0]))
+
     def test_in_situ_and_hsrl_share_lower_edge_bins(self):
         indices = procedure._altitude_bin_indices(
             np.array([-1, 0, 149.9, 150, 299.9, 300]), [0, 150, 300]
@@ -120,9 +139,32 @@ class HsrlLdrTests(unittest.TestCase):
         fig, ax = plt.subplots()
         try:
             stats = np.array([[[0.12, 0.03]], [[0.20, 0.04]]])
-            procedure._plot_hsrl_ldr(ax, stats, [1, 2], 1, ["g"])
-            np.testing.assert_allclose(ax.lines[-1].get_xdata(), [0.12, 0.20])
+            insitu = np.array([[[0.08, 0.02]], [[0.10, 0.01]]])
+            procedure._plot_ldr_profiles(
+                ax, stats, insitu, [1, 2], 1, [532], ["g"], ["y"]
+            )
+            labels = {text.get_text() for text in ax.get_legend().get_texts()}
+            self.assertEqual(labels, {"HSRL-2 532", "ISARA 532"})
+            plotted = {line.get_label(): line.get_xdata() for line in ax.lines}
+            np.testing.assert_allclose(plotted["HSRL-2 532"], [0.12, 0.20])
+            np.testing.assert_allclose(plotted["ISARA 532"], [0.08, 0.10])
+            markers = {line.get_label(): line.get_marker() for line in ax.lines}
+            self.assertEqual(markers["HSRL-2 532"], "D")
+            self.assertEqual(markers["ISARA 532"], "o")
             np.testing.assert_allclose(ax.collections[0].get_segments()[0][:, 0], [0.09, 0.15])
+        finally:
+            plt.close(fig)
+
+
+class AccumulationVarianceProfileTests(unittest.TestCase):
+    def test_plots_accumulation_not_fine_and_labels_rsp_fine(self):
+        veff = np.array([[[0.4, 0.01], [0.2, 0.02]], [[0.5, 0.01], [0.3, 0.02]]])
+        fig, ax = plt.subplots()
+        try:
+            procedure._plot_accumulation_veff(ax, veff, [1, 2], 1, 0.25, 0.03)
+            labels = {text.get_text() for text in ax.get_legend().get_texts()}
+            self.assertEqual(labels, {"ISARA accumulation", "RSP fine"})
+            np.testing.assert_allclose(ax.lines[1].get_xdata(), [0.2, 0.3])
         finally:
             plt.close(fig)
 

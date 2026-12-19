@@ -66,7 +66,7 @@ inputs, unrelated files, and subdirectories are preserved.
 
 The prompt-based sequences below are retained as a historical reference.
 
-The internal, synthetic and external closure 1-to-1 comparison plots show an
+The internal and synthetic closure 1-to-1 comparison plots show an
 empirical 95% agreement band around the dashed 1-to-1 reference. Its constant
 half-width is the 95th percentile of the absolute paired differences, rounded
 up to an observed value, and it spans the observed x range. It describes the
@@ -259,16 +259,34 @@ means all available flights. Ambient outputs use the configured
 previous generated external-closure files matching that stage's output patterns;
 source inputs, unrelated files, and subdirectories are preserved. Combined
 ambient products replace only their corresponding output files after successful
-generation. Figures are saved
+generation. For ACTIVATE R7, ambient properties and size distributions are
+masked where either CDP or CAS water-equivalent volume exceeds 0.001 g/m3.
+The derived ``cloud_screen_flag`` distinguishes cloud-free, cloudy, and
+unknown samples. When neither measurement exceeds the threshold but either is
+missing, the sample is retained as unknown. Source observations and
+dry-retrieval diagnostics remain available, and external closure excludes
+samples marked cloudy before collocation. Legacy ambient files without the
+flag retain their previous collocation behavior.
+Figures are saved
 without opening plot windows by default; set ``show_figures`` to ``true`` to
 display them interactively. Each matched profile also produces a top-down
 longitude/latitude figure showing the mean in-situ profile location and the
 HSRL-2 and RSP profile locations, with great-circle distances labeled in km.
 The effective-radius profile panel labels in-situ fine and accumulation
 values separately from the RSP fine-mode retrieval.
+The effective-variance panel shows the in-situ accumulation mode alongside
+the RSP fine-mode reference. The LDR panel identifies the instrument and
+wavelength of each series; HSRL uses diamonds and ISARA uses circles.
 Individual profile figures are saved only when more than five altitude bins
 contain finite paired in-situ and HSRL 532-nm extinction values. This
-figure-only filter does not change all-flight summary selection.
+figure-only threshold does not exclude profiles from the combined all-flight
+1-to-1 figure. Every panel of that figure includes only altitude bins with
+finite paired in-situ and HSRL 532-nm extinction values, as well as a finite
+pair for that panel's quantity. Profiles with one or two qualifying pairs are
+gray and profiles with more than two are blue; counts are specific to that
+panel's quantity and wavelength. The dashed line is the 1-to-1 reference.
+Panels with extreme outliers use a symmetric logarithmic axis, indicated on the
+panel, to include those points without compressing the central data range.
 In-situ and HSRL profiles use the same 150 m altitude intervals, labeled by
 their lower edge. The HSRL-derived particle-shape classification uses those
 same intervals.
@@ -279,6 +297,7 @@ are used. The reported column mean uses the same weights across all bins.
 Extinction-weighted LDR is a diagnostic average, not necessarily the
 depolarization ratio of a combined backscatter signal. HSRL 1064-nm extinction
 is derived using an assumed lidar ratio.
+Negative HSRL lidar-ratio samples are excluded before altitude averaging.
 
 The component profile shows accumulation-mode extinction, fine- and
 accumulation-mode backscatter, and selected total extinction and backscatter

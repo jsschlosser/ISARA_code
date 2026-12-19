@@ -3,6 +3,7 @@
 import os
 from pathlib import Path
 import tempfile
+import warnings
 
 import numpy as np
 
@@ -32,10 +33,18 @@ REVISION_HISTORY = (
     "rebinning. Corrected effective-variance and depolarization aggregation. "
     "Combined spherical, sea-salt spheroid, and dust spheroid assumptions in "
     "one product with an explicit assumption coordinate; their configured "
-    "optical properties and shape weights are recorded in the product."
+    "optical properties and shape weights are recorded in the product. "
+    "Ambient properties and size distributions are masked when either CDP or "
+    "CAS water-equivalent volume exceeds 0.001 g m-3. When neither exceeds the "
+    "threshold but either measurement is missing, the sample is retained with "
+    "unknown cloud status. Source observations and dry retrieval diagnostics "
+    "are retained. In external closure, negative HSRL lidar ratios are excluded "
+    "before altitude averaging."
 )
 
 ASSUMPTION_NAMES = ("sphere", "sea_salt", "dust")
+CLOUD_LWC_SOURCES = ("LWC_CDP_MOORE_g/m3", "LWC_CAS_MOORE_g/m3")
+CLOUD_LWC_THRESHOLD = 0.001
 
 
 def _equal_values(left, right):
@@ -46,6 +55,56 @@ def _equal_values(left, right):
     if left.dtype.kind in "fc":
         return np.array_equal(left, right, equal_nan=True)
     return np.array_equal(left, right)
+
+
+def _apply_cloud_screen(data, scenario_keys):
+    threshold = CLOUD_LWC_THRESHOLD
+    length = len(data["time"])
+    measurements = []
+    for source_key in CLOUD_LWC_SOURCES:
+        if source_key in data:
+            units = data["VariableAttributes"][source_key].get("units")
+            if units != "g/m3":
+                raise ValueError(f"Unexpected water-equivalent volume units for {source_key}: {units!r}")
+            lwc = np.ma.asarray(data[source_key], dtype=np.float32).filled(np.nan)
+            if lwc.shape != (length,):
+                raise ValueError(f"{source_key} must have one value per time.")
+        else:
+            warnings.warn(f"{source_key} is unavailable; its cloud status is unknown.", stacklevel=2)
+            lwc = np.full(length, np.nan, dtype=np.float32)
+        measurements.append(lwc)
+    lwc = np.stack(measurements)
+    status = np.full(length, 2, dtype=np.int8)
+    valid = np.isfinite(lwc)
+    status[np.all(valid, axis=0) & np.all(lwc <= np.float32(threshold), axis=0)] = 0
+    status[np.any(valid & (lwc > np.float32(threshold)), axis=0)] = 1
+
+    distribution_keys = (
+        "coarse_dndlogdp_cm-3", "dndlogdp_cm-3",
+        "amb_lower_cutoff_diameter_um", "amb_geometric_mean_diameter_um",
+        "amb_upper_cutoff_diameter_um",
+    )
+    for key in list(scenario_keys) + [key for key in distribution_keys if key in data]:
+        values = np.ma.asarray(data[key], dtype=float).filled(np.nan).copy()
+        if values.shape[0] != length:
+            raise ValueError(f"{key} does not have time as its first dimension.")
+        values[status == 1, ...] = np.nan
+        data[key] = values
+    flag_key = "cloud_screen_flag_unitless"
+    data[flag_key] = status
+    data["SourceFlag"][flag_key] = "derived"
+    data["Dims"][flag_key] = ("time",)
+    data["VariableAttributes"][flag_key] = {
+        "long_name": "Cloud screening status from CDP and CAS water-equivalent volume",
+        "units": "1",
+        "flag_values": np.array([0, 1, 2], dtype=np.int8),
+        "flag_meanings": "cloud_free cloudy unknown",
+        "comment": (
+            f"Cloudy when CDP or CAS exceeds {threshold:g} g m-3. When neither "
+            "exceeds the threshold and either measurement is missing, status is "
+            "unknown and the sample is retained."
+        ),
+    }
 
 
 def combine_records(records, assumptions):
@@ -106,6 +165,7 @@ def combine_records(records, assumptions):
                     f"{text}-{text}", f"{limits[0]} to {limits[1]}"
                 )
 
+    _apply_cloud_screen(data, keys)
     time_attrs = data["VariableAttributes"]["time"]
     date = globals_["flight_start_date"]
     date = f"{date[:4]}-{date[4:6]}-{date[6:8]}"

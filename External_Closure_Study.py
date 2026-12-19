@@ -23,9 +23,35 @@ from matplotlib import cm
 from matplotlib.collections import PolyCollection
 from matplotlib.colors import ListedColormap, LinearSegmentedColormap
 from matplotlib.offsetbox import AnchoredText
+from matplotlib.lines import Line2D
 from mpl_toolkits import mplot3d
 from mpl_toolkits.mplot3d import Axes3D
 from pylab import rcParams
+
+
+def _profile_pair_groups(x, y, xerr, yerr, eligible):
+    arrays = [np.asarray(values) for values in (x, y, xerr, yerr)]
+    if arrays[0].ndim != 2 or any(values.shape != arrays[0].shape for values in arrays[1:]):
+        raise ValueError("Profile values and uncertainties must be matching 2-D arrays.")
+    eligible = np.asarray(eligible)
+    if eligible.shape != arrays[0].shape or eligible.dtype != np.bool_:
+        raise ValueError("Profile eligibility must be a matching boolean array.")
+    valid = np.isfinite(arrays[0]) & np.isfinite(arrays[1]) & eligible
+    counts = np.count_nonzero(valid, axis=1)
+    return tuple(
+        tuple(values[mask] for values in arrays)
+        for mask in (valid & (counts[:, None] <= 2), valid & (counts[:, None] > 2))
+    )
+
+
+def _profile_axis_limits(values, ticks):
+    low, high = float(ticks[0]), float(ticks[-1])
+    if values.size:
+        low = min(low, float(np.min(values)))
+        high = max(high, float(np.max(values)))
+    use_symlog = low < ticks[0] - ticks[-1] or high > 3 * ticks[-1]
+    return low, high, use_symlog
+
 
 def Run(config_path=None):
     """
@@ -923,17 +949,14 @@ def Run(config_path=None):
                     ax_histx = fig.add_subplot(gs[0, 0], sharex=ax2)
                     ax_histy = fig.add_subplot(gs[1, 1], sharey=ax2)# create figure and subplot                     
                     bins = np.linspace(xymin,xymax,50)
-                    ytklbls = ["%i"%ix for ix in ytks]
-                    xtklbls = ["%i"%ix for ix in ytks]      
+                    ytklbls = [units[key3] % ix for ix in ytks]
+                    xtklbls = [units[key3] % ix for ix in ytks]
                     # Plot heatmap
                     #im = sns.jointplot(data=dat, x="x", y="y", kind="hist")
                     ax2.errorbar(x,y, xerr=xerr, yerr=yerr, linestyle='none', zorder=1, elinewidth=1.5, ecolor='k', capsize=5)      
 
                     im = ax2.scatter(x,y,ms,a/1000,cmap=plt.get_cmap('jet',10),zorder=2)
                     ax2.plot(ytks,ytks,'--',color='xkcd:fuchsia',zorder=3,lw=1.5)      
-                    Stats_Code.AddIdentityAgreementBand(
-                        ax2, x, y, show_legend=True
-                    )
                     ax2.set_ylabel(f"{instlbls[key3]} {lbls[key3]}", fontsize=fs) # set xaxis label 
                     ax2.set_xlabel(f"ISARA {lbls[key3]}", fontsize=fs) # set yaxis label   
                     ax2.set_ylim(xymin,xymax) # cut y-axis off at zero   
@@ -974,17 +997,66 @@ def Run(config_path=None):
             j1 = 0
             j2 = 0
             j0 = 0        
-            PLT_colors = ["xkcd:red","xkcd:royal blue"]
+            PLT_colors = ["0.75","xkcd:royal blue"]
             PLT_shapes = ["o","^"] 
+            profile_keys = {}
+            for iwvl in Lidar_wvl:
+                for quantity in ("ext_coef", "bsc_coef", "ldr", "lr"):
+                    if quantity == "lr" and iwvl == 1064:
+                        continue
+                    profile_keys[f"total_{quantity}{iwvl}"] = (
+                        f"Collocated_total_{quantity}_{iwvl}_IS",
+                        f"Collocated_total_{quantity}_{iwvl}_HSRL",
+                    )
+            profile_keys["optical_N"] = (
+                "Collocated_optical_N_IS", "Collocated_optical_N_HSRL+RSP"
+            )
+            extinction_eligible = (
+                np.isfinite(VertData["Collocated_total_ext_coef_532_IS"])
+                & np.isfinite(VertData["Collocated_total_ext_coef_532_HSRL"])
+            )
             FIGLBLS = np.array([["(a)","(b)","(c)"],["(d)","(e)","(f)"],["(g)","(h)","(i)"],["(j)","(k)","(l)"]])
             rcParams['figure.figsize'] = 9, 11 # W, H
             fig,ax2=plt.subplots(4, 3) # create figure and subplot
             for key3 in x_vert[CNT_LMT[0]]:
      
-                xymax = bns[key3][-1]
-                xymin = bns[key3][0]  
-                ytks = bns[key3]
-                if key3.__contains__('_bsc_'):
+                xkey, ykey = profile_keys[key3]
+                groups = _profile_pair_groups(
+                    VertData[xkey], VertData[ykey], VertStdev[xkey], VertStdev[ykey],
+                    extinction_eligible,
+                )
+                values = np.concatenate([group[index] for group in groups for index in (0, 1)])
+                xymin, xymax, use_symlog = _profile_axis_limits(values, bns[key3])
+                if use_symlog:
+                    linthresh = bns[key3][-1] / 3
+                    if xymin < 0:
+                        xymin *= 1.03
+                    xymax *= 1.03
+                    ytks = mpl.ticker.SymmetricalLogLocator(
+                        base=10, linthresh=linthresh
+                    ).tick_values(xymin, xymax)
+                    ytks = ytks[(ytks == 0) | (np.abs(ytks) >= linthresh)]
+                    ax2[j1,j2].set_xscale("symlog", linthresh=linthresh)
+                    ax2[j1,j2].set_yscale("symlog", linthresh=linthresh)
+                    ax2[j1,j2].text(
+                        0.98, 0.03, "symlog", transform=ax2[j1,j2].transAxes,
+                        ha="right", va="bottom", fontsize=8,
+                    )
+                elif xymin < bns[key3][0] or xymax > bns[key3][-1]:
+                    ytks = MaxNLocator(nbins=4).tick_values(
+                        xymin, xymax
+                    )
+                    ytks = ytks[(ytks >= xymin) & (ytks <= xymax)]
+                else:
+                    ytks = bns[key3]
+                if use_symlog:
+                    ytklbls = [
+                        (f"{'-' if ix < 0 else ''}$10^{{{int(np.log10(abs(ix)))}}}$"
+                         if abs(ix) >= 1000 else f"{ix:g}")
+                        for ix in ytks
+                    ]
+                    xtklbls = list(ytklbls)
+                elif key3.__contains__('_bsc_'):
                     ytklbls = ["%0.1f"%ix for ix in ytks]
                     xtklbls = ["%0.1f"%ix for ix in ytks]  
                 elif key3.__contains__('_ldr'):
@@ -1007,44 +1079,31 @@ def Run(config_path=None):
                 norm = mpl.colors.BoundaryNorm(bounds, cmap.N)      
                 #im = ax2[j1,j2].scatter(x,y,ms,a/1000, cmap=cmap, norm=norm, edgecolors='black', zorder=2, linewidth=1.5)
                 
-                j0=0
-                for cntlmt in CNT_LMT: 
-                    x = np.squeeze(x_vert[cntlmt][key3])
-                    y = np.squeeze(y_vert[cntlmt][key3])
-                    xerr = np.squeeze(sdx_vert[cntlmt][key3])
-                    yerr = np.squeeze(sdy_vert[cntlmt][key3])
-                    if cntlmt == 0:
+                for j0, (x, y, xerr, yerr) in enumerate(groups):
+                    if j0 == 0:
                         zordr = 1
                         ax2[j1,j2].errorbar(x,y, xerr=xerr, yerr=yerr, linestyle='none', elinewidth=1.5, ecolor='k', zorder=zordr, capsize=3.5,alpha=0.4)
                         zordr+=1
                         ax2[j1,j2].plot(x,y,marker=PLT_shapes[j0], color=gry, linestyle='none', markeredgewidth=1.5, markersize=7.5, markeredgecolor='k', zorder=zordr,alpha=0.4)  
-                        j0 += 1
                     else:
                         zordr = 1
                         ax2[j1,j2].errorbar(x,y, xerr=xerr, yerr=yerr, linestyle='none', elinewidth=1.5, ecolor='k', zorder=zordr, capsize=3.5)
                         zordr+=1
                         ax2[j1,j2].plot(x,y,marker=PLT_shapes[j0], color=PLT_colors[j0], linestyle='none', markeredgewidth=1.5, markersize=7.5, markeredgecolor='k', zorder=zordr)  
-                        j0 += 1
-                    fit_color = gry if cntlmt == 0 else PLT_colors[1]
-                    Stats_Code.AddIdentityAgreementBand(
-                        ax2[j1,j2],
-                        x,
-                        y,
-                        color=fit_color,
-                        show_legend=j1 == 0 and j2 == 0 and cntlmt == CNT_LMT[0],
-                    )
-                ax2[j1,j2].plot(ytks,ytks,'--',color='xkcd:fuchsia',lw=1.5,zorder=zordr)     
+                ax2[j1,j2].plot([xymin, xymax], [xymin, xymax], '--',
+                                color='xkcd:fuchsia', lw=1.5, zorder=zordr)
                 ax2[j1,j2].set_ylabel(f"{instlbls[key3]} {lbls[key3]}", fontsize=fs) # set xaxis label 
                 ax2[j1,j2].set_xlabel(f"ISARA {lbls[key3]}", fontsize=fs) # set yaxis label   
-                ax2[j1,j2].set_ylim(xymin,xymax) # cut y-axis off at zero   
+                ax2[j1,j2].set_ylim(xymin,xymax)
                 ax2[j1,j2].set_xlim(xymin,xymax)
                 ax2[j1,j2].set_aspect('auto')
-                xtklbls[0] = ""
-                xtklbls[-1] = ""
+                if not use_symlog:
+                    xtklbls[0] = ""
+                    xtklbls[-1] = ""
                 ax2[j1,j2].set_xticks(ytks, xtklbls)
                 ax2[j1,j2].set_yticks(ytks, ytklbls)
                 ax2[j1,j2].tick_params(direction='in', length=8, width=1.5) # set inside facing ticks, ticklength, and tick line width
-                ax2[j1,j2].tick_params(axis='both', labelsize=fs, rotation=0)
+                ax2[j1,j2].tick_params(axis='both', labelsize=9 if use_symlog else fs, rotation=0)
                 at = AnchoredText(f"{FIGLBLS[j1,j2]} {wvl[key3]}", prop=dict(size=fs), frameon=False, loc='upper left')
                 ax2[j1,j2].add_artist(at)
                 for label in ax2[j1,j2].get_xticklabels():
@@ -1058,8 +1117,14 @@ def Run(config_path=None):
                     j1 = 0
                     j2 += 1
                     
-            plt.tight_layout()
-            plt.subplots_adjust(bottom=0.075, right=0.95, top=0.95)    
+            fig.legend(handles=[
+                Line2D([], [], marker="o", color="0.75", markeredgecolor="black",
+                       linestyle="none", label="1-2 pairs per profile"),
+                Line2D([], [], marker="^", color=PLT_colors[1], markeredgecolor="black",
+                       linestyle="none", label=">2 pairs per profile"),
+            ], loc="upper center", ncol=2, fontsize=9)
+            plt.tight_layout(rect=(0, 0, 1, 0.96))
+            plt.subplots_adjust(bottom=0.075, right=0.95, top=0.93)
             #cax = plt.axes([0.87, 0.075, 0.055, 0.875])
             #cbar =  plt.colorbar(im,cax=cax,cmap=cmap, format='%0.1f', norm=norm,boundaries=bounds,ticks=bounds)
             #cbar.ax.tick_params(length=8, width=1.5, which="major")
