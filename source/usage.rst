@@ -231,7 +231,7 @@ The combined ambient JSON defines its retrieval-name prefix, three coarse-mode
 assumptions, input and output subdirectories, and optional flight-date filter.
 Each flight or separately recorded flight leg produces one NetCDF file. The
 ``coarse_assumption`` coordinate
-identifies sphere, equiprobable sea-salt spheroids, and inverse-top-hat dust
+identifies sphere, oblate 1.1 sea-salt spheroids, and inverse-top-hat dust
 spheroids, respectively. Ambient mode properties have this additional
 dimension; shared source measurements and size-distribution inputs are stored
 once. Global and variable attributes describe the assumptions, and the global
@@ -242,6 +242,17 @@ legacy generator; the CSV ``LUT_ID`` column is not used for matching. Each
 combined file records the actual LUT order and corresponding weights in its
 global attributes. Verify this order against the intended distribution when
 moving or regenerating the lookup tables.
+
+For the ``KERNEL_n22k16_181_123`` LUT, the optional
+``ShapeDistributions/oblate_1_1.csv`` profile approximates an oblate
+spheroid with a major-to-minor axis ratio of 1.1. Using the Dubovik
+convention, it linearly interpolates in major-to-minor ratio between the
+0.9129 and 0.8333 kernels, with weights 0.956136595477 and
+0.043863404523, respectively. This is a weighted optical approximation, not
+an exact 1.1 kernel. The profile assumes those files are entries 12 and 11,
+respectively, in the LUT directory listing; check that order before use.
+Select it with ``"shape_distribution_file": "oblate_1_1"`` and
+``"coarse_shape_distribution": true``.
 
 The external-closure JSON file defines the three ambient-product locations, RSP,
 HSRL and periods-of-interest directories, matching tolerances and output

@@ -84,6 +84,7 @@ class CombinedAmbientTests(unittest.TestCase):
         return records
 
     def test_round_trip_retains_assumptions_and_cf_time(self):
+        self.assumptions[1]["shape_distribution_file"] = "oblate_1_1"
         _, data, dimensions, attrs = ambient_combined.combine_records(
             self.records(), self.assumptions
         )
@@ -95,6 +96,8 @@ class CombinedAmbientTests(unittest.TestCase):
                 self.assertIn("R0:", dataset.revision_history)
                 self.assertIn("R7:", dataset.revision_history)
                 self.assertIn("negative HSRL lidar ratios", dataset.revision_history)
+                self.assertIn("Sea-salt shape profile: oblate_1_1.", dataset.revision_history)
+                self.assertIn("oblate_1_1", dataset.coarse_assumptions)
                 np.testing.assert_array_equal(dataset.groups["derived"]["cloud_screen_flag"][:], [0, 0])
                 self.assertEqual(dataset.sea_salt_lut_files_in_weight_order, "example")
                 self.assertEqual(dataset.variables["time"].bounds, "time_bounds")

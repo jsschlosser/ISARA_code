@@ -43,7 +43,7 @@
       "name": "sea_salt",
       "coarse_shape_distribution": true,
       "coarse_lut": "KERNEL_n22k16_181_123",
-      "shape_distribution_file": "equiprobable",
+      "shape_distribution_file": "oblate_1_1",
       "coarse_kappa": 0.0,
       "coarse_cri_wavelength_dependent": false,
       "coarse_rri": 1.52,

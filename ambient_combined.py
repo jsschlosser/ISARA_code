@@ -212,11 +212,15 @@ def combine_records(records, assumptions):
         data["VariableAttributes"]["coarse_diameter_bounds_um"] = {}
     globals_["Conventions"] = "CF-1.9"
     globals_.pop("conventions", None)
-    globals_["revision_history"] = REVISION_HISTORY
+    revision_history = (
+        REVISION_HISTORY
+        + f" Sea-salt shape profile: {assumptions[1]['shape_distribution_file']}."
+    )
+    globals_["revision_history"] = revision_history
     globals_["coarse_assumptions"] = description
     globals_["history"] = (
         "Ambient aerosol properties derived from in-situ measurements using ISARA. "
-        + REVISION_HISTORY
+        + revision_history
     )
     globals_["source"] = (
         "ISARA-derived aerosol size distributions and refractive indices; "
