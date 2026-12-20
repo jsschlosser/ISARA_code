@@ -619,7 +619,7 @@ def Run(config_path=None, *, _config=None, _input_file=None, _capture=None):
             GlobParams['flight_number_day'] = flight_number
           GlobParams['flight_start_date'] = Date
           GlobParams['format'] = 'NETCDF4'
-          GlobParams['history'] = f'Ambient aerosol properties derived using ISARA from various in-situ measurements. {update_info}'
+          GlobParams['revision_history'] = f'Ambient aerosol properties derived using ISARA from various in-situ measurements. {update_info}'
           GlobParams['IdentifierProductDOI'] = prodDOI
           GlobParams['institution'] = 'ORAU-NASA Langley'
           GlobParams['last_modified_date'] = datetime.today().strftime('%Y-%m-%d')

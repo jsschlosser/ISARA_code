@@ -153,9 +153,6 @@ def combine_records(records, assumptions):
             variable_dims = (variable_dims,)
         data["Dims"][key] = tuple(variable_dims) + ("coarse_assumption",)
         attributes = data["VariableAttributes"][key]
-        attributes["comment"] = (
-            attributes.get("comment", "") + " Coarse-mode assumptions: " + description
-        ).strip()
         if key.endswith("_amb_lidar_ratio_sr"):
             attributes["units"] = "sr"
         for limits in ((0.001, 20), (0.1, 20), (0.001, 1), (0.1, 1), (1, 20)):
@@ -217,14 +214,11 @@ def combine_records(records, assumptions):
         + f" Sea-salt shape profile: {assumptions[1]['shape_distribution_file']}."
     )
     globals_["revision_history"] = revision_history
-    globals_["coarse_assumptions"] = description
-    globals_["history"] = (
-        "Ambient aerosol properties derived from in-situ measurements using ISARA. "
-        + revision_history
-    )
+    globals_.pop("history", None)
+    globals_.pop("coarse_assumptions", None)
     globals_["source"] = (
         "ISARA-derived aerosol size distributions and refractive indices; "
-        "SIR SCA lookup tables. " + description
+        "SIR SCA lookup tables."
     )
     globals_.pop("coarse_lut_files_in_weight_order", None)
     globals_.pop("coarse_shape_weights_in_lut_order", None)

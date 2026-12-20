@@ -97,7 +97,17 @@ class CombinedAmbientTests(unittest.TestCase):
                 self.assertIn("R7:", dataset.revision_history)
                 self.assertIn("negative HSRL lidar ratios", dataset.revision_history)
                 self.assertIn("Sea-salt shape profile: oblate_1_1.", dataset.revision_history)
-                self.assertIn("oblate_1_1", dataset.coarse_assumptions)
+                self.assertNotIn("history", dataset.ncattrs())
+                self.assertNotIn("coarse_assumptions", dataset.ncattrs())
+                self.assertEqual(len(dataset.dimensions["coarse_assumption"]), 3)
+                assumption = dataset.variables["coarse_assumption"]
+                self.assertIn("oblate_1_1", assumption.comment)
+                self.assertEqual(assumption.flag_meanings, "sphere sea_salt dust")
+                for group in dataset.groups.values():
+                    for variable in group.variables.values():
+                        if "coarse_assumption" in variable.dimensions:
+                            self.assertNotIn("Coarse-mode assumptions", getattr(variable, "comment", ""))
+                self.assertNotIn("oblate_1_1 distribution", dataset.source)
                 np.testing.assert_array_equal(dataset.groups["derived"]["cloud_screen_flag"][:], [0, 0])
                 self.assertEqual(dataset.sea_salt_lut_files_in_weight_order, "example")
                 self.assertEqual(dataset.variables["time"].bounds, "time_bounds")
