@@ -81,6 +81,23 @@ class FineAodQualityTests(unittest.TestCase):
         self.assertEqual(len(hsrl_points), 0)
 
 
+class RspModeAvailabilityTests(unittest.TestCase):
+    def test_ignores_optional_component_modes_missing_from_rsp_file(self):
+        indices = procedure._available_rsp_component_indices(
+            {
+                "aerosol_reff_fine": np.array([0.1]),
+                "aerosol_reff_coarse": np.array([1.0]),
+            },
+            ["fine", "coarse", "dust", "total"],
+        )
+
+        self.assertEqual(indices, [0, 1])
+
+    def test_requires_at_least_one_supported_component_mode(self):
+        with self.assertRaisesRegex(ValueError, "no supported aerosol component"):
+            procedure._available_rsp_component_indices({}, ["fine", "coarse", "total"])
+
+
 class HsrlLdrTests(unittest.TestCase):
     def test_cloud_screen_keeps_unknown_and_legacy_samples(self):
         indices = np.array([0, 1, 2])

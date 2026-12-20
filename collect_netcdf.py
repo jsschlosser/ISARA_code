@@ -23,6 +23,7 @@ Requirements
 import numpy as np
 import datetime
 import h5py
+import re
 from pathlib import Path
 
 
@@ -38,9 +39,15 @@ def grabRSP(RSP_filename):
     rsp_dictionary = h5py.File(RSP_filename, "r")
     #print(f"RSP data products: {rsp_dictionary.keys()}")   # remove comment out to see structure
 
-    # take the flight date from the RSP readme line 9
-    DATEinfo = Path(RSP_filename).name.split("_")[2]
-    rsp_Date = [str(DATEinfo)[0:4],str(DATEinfo)[4:6],str(DATEinfo)[6:8]]
+    date_match = re.search(r"(?<!\d)(\d{8})(?!\d)", Path(RSP_filename).name)
+    if date_match is None:
+        raise ValueError(f"RSP filename does not contain a YYYYMMDD date: {RSP_filename}")
+    rsp_date = datetime.datetime.strptime(date_match.group(1), "%Y%m%d")
+    rsp_Date = [
+        f"{rsp_date.year:04d}",
+        f"{rsp_date.month:02d}",
+        f"{rsp_date.day:02d}",
+    ]
 #    rsp_Date = [str(rsp_dictionary["000-README"][9])[24:28],str(rsp_dictionary["000-README"][9])[28:30],
 #                str(rsp_dictionary["000-README"][9])[30:32]]  
     #rsp_navg_scn = str(rsp_dictionary["000-README"][10])[42:44]

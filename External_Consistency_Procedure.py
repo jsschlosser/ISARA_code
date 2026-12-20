@@ -54,6 +54,16 @@ def _plot_profile_has_enough_pairs(insitu, hsrl):
     return np.count_nonzero(_paired_extinction_mask(insitu, hsrl)) > 5
 
 
+def _available_rsp_component_indices(rsp_dictionary, rsp_modes):
+    indices = [
+        index for index, mode in enumerate(rsp_modes[:-1])
+        if f"aerosol_reff_{mode}" in rsp_dictionary
+    ]
+    if not indices:
+        raise ValueError("RSP file contains no supported aerosol component modes.")
+    return indices
+
+
 def _coarse_extinction_fraction(extinction, wavelength_index=1):
     """Ratio of binned coarse to total extinction at the same wavelength."""
     coarse = extinction[:, 1, wavelength_index, 0]
@@ -876,6 +886,18 @@ def CaseStudy(
     n_rsp_modes = len(rsp_modes)
     n_rsp_components = n_rsp_modes - 1
     rsp_mode_index = {mode: index for index, mode in enumerate(rsp_modes)}
+    available_rsp_component_indices = _available_rsp_component_indices(
+        RSP_Dictionary, rsp_modes
+    )
+    missing_rsp_modes = [
+        rsp_modes[index] for index in range(n_rsp_components)
+        if index not in available_rsp_component_indices
+    ]
+    if missing_rsp_modes:
+        print(
+            "RSP retrieval does not provide component modes "
+            f"{', '.join(missing_rsp_modes)}; leaving those comparisons unavailable."
+        )
     RSP_data["reff"] = np.full((L_rsptime,n_rsp_components),np.nan)
     RSP_data["reff_unc"] = np.full((L_rsptime,n_rsp_components),np.nan)
     RSP_data["veff"] = np.full((L_rsptime,n_rsp_components),np.nan)
@@ -893,7 +915,7 @@ def CaseStudy(
     rspwvl_id_map = {}
     for iwvl in range(n_wvl):
         rspwvl_id_map[iwvl] = np.where((RSP_wvls==HSRL_wvl[iwvl]))
-    for im in range(n_rsp_components):
+    for im in available_rsp_component_indices:
         mode = rsp_modes[im]
         RSP_data["reff"][:,im] = np.array(RSP_Dictionary[f"aerosol_reff_{mode}"][flightindx])
         RSP_data["veff"][:,im] = np.array(RSP_Dictionary[f"aerosol_veff_{mode}"][flightindx])
@@ -915,28 +937,30 @@ def CaseStudy(
     RSP_data["N"][:,-1] = np.nansum(RSP_data["N"][:,:n_rsp_components],axis=1)
     RSP_data["N_unc"][:,-1] = np.sqrt(np.nansum(RSP_data["N_unc"][:,:n_rsp_components]**2,axis=1))
     RSP_data["ext"][:,-1,:] = np.nansum(RSP_data["ext"][:,:n_rsp_components,:],axis=1)
-    component_aod = RSP_data["aod"][:,:n_rsp_components,:]
+    component_aod = RSP_data["aod"][:,available_rsp_component_indices,:]
     has_component_aod = np.all(np.isfinite(component_aod),axis=1)
     RSP_data["aod"][:,-1,:] = np.where(
         has_component_aod,
         np.nansum(component_aod,axis=1),
         np.nan,
     )
-    component_aod_unc = RSP_data["aod_unc"][:,:n_rsp_components,:]
+    component_aod_unc = RSP_data["aod_unc"][:,available_rsp_component_indices,:]
     has_component_aod_unc = np.all(np.isfinite(component_aod_unc),axis=1)
     RSP_data["aod_unc"][:,-1,:] = np.where(
         has_component_aod_unc,
         np.sqrt(np.nansum(component_aod_unc**2,axis=1)),
         np.nan,
     )
+    component_ssa = RSP_data["ssa"][:,available_rsp_component_indices,:]
+    component_ext = RSP_data["ext"][:,available_rsp_component_indices,:]
     valid_ssa_ext = np.where(
-        np.isfinite(RSP_data["ssa"][:,:n_rsp_components,:])
-        & np.isfinite(RSP_data["ext"][:,:n_rsp_components,:]),
-        RSP_data["ext"][:,:n_rsp_components,:],
+        np.isfinite(component_ssa)
+        & np.isfinite(component_ext),
+        component_ext,
         np.nan,
     )
     RSP_data["ssa"][:,-1,:] = np.divide(
-        np.nansum(valid_ssa_ext * RSP_data["ssa"][:,:n_rsp_components,:],axis=1),
+        np.nansum(valid_ssa_ext * component_ssa,axis=1),
         np.nansum(valid_ssa_ext,axis=1),
         out=np.full((L_rsptime,n_wvl),np.nan),
         where=np.nansum(valid_ssa_ext,axis=1) > 0,
