@@ -1,7 +1,7 @@
 {
   "data_root": "B:/ISARA_Repo/ISARA_data_files",
   "campaign": "ACTIVATE",
-  "output_subdirectory": "ExternalClosure/Sphere_kappa0-cri1-33",
+  "output_subdirectory": "ExternalClosure/SphereFine_SS&DustCoarse",
   "primary_aircraft": "KingAir",
   "secondary_aircraft": "Falcon",
   "poi_subdirectory": "FalconLegID",

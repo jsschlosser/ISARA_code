@@ -1,7 +1,7 @@
 {
   "data_root": "B:/ISARA_Repo/ISARA_data_files",
   "campaign": "PACEPAX",
-  "output_subdirectory": "ExternalClosure/Sphere-SS-Dust",
+  "output_subdirectory": "ExternalClosure/SphereFine_SS&DustCoarse",
   "primary_aircraft": "ER2",
   "secondary_aircraft": "CIRPAS-TO",
   "poi_subdirectory": "FlightData",

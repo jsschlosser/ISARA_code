@@ -1953,7 +1953,7 @@ def CaseStudy(
 
         legstart = Collocated_data_final[legid]["legstart"]
         legstop = Collocated_data_final[legid]["legstop"]
-        IS_col_data["frmttime"][i1,:] = np.column_stack((Collocated_data_final[legid]["legstop_datetime"],Collocated_data_final[legid]["legstop_datetime"]))
+        IS_col_data["frmttime"][i1,:] = np.column_stack((Collocated_data_final[legid]["legstart_datetime"],Collocated_data_final[legid]["legstop_datetime"]))
         Alt_Binned_IS_data = {}
         is_alt = Collocated_data_final[legid]["IS_Data"]["alt"]
         is_bin_indices = _altitude_bin_indices(is_alt, altgrid)
@@ -2689,8 +2689,8 @@ def CaseStudy(
         output_dictionary['data']['column']['min_lat_IS'] = np.squeeze(np.nanmin(IS_alt_data["lat"][...,0],axis=1))
         output_dictionary['data']['column']['max_lat_IS'] = np.squeeze(np.nanmax(IS_alt_data["lat"][...,0],axis=1))
         output_dictionary['data']['column']['lat_RSP'] = RSP_col_data["lat"][:,0]
-        output_dictionary['data']['column']['min_lon_IS'] = np.squeeze(np.nanmin(IS_alt_data["lat"][...,0],axis=1))
-        output_dictionary['data']['column']['max_lon_IS'] = np.squeeze(np.nanmax(IS_alt_data["lat"][...,0],axis=1))
+        output_dictionary['data']['column']['min_lon_IS'] = np.squeeze(np.nanmin(IS_alt_data["lon"][...,0],axis=1))
+        output_dictionary['data']['column']['max_lon_IS'] = np.squeeze(np.nanmax(IS_alt_data["lon"][...,0],axis=1))
         output_dictionary['data']['column']['lon_RSP'] = RSP_col_data["lon"][:,0]
         output_dictionary['data']['column']['min_LDR_532_HSRL'] = np.squeeze(np.nanmin(HSRL_alt_data["ldr"][...,1,0],axis=1)) 
         output_dictionary['data']['column']['mean_LDR_532_HSRL'] = np.squeeze(HSRL_col_data["ldr_532"])

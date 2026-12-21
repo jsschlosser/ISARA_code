@@ -266,7 +266,7 @@ retrieval prefix, and every available period-of-interest date. Set
 ``flight_dates`` to a list of ``YYYYMMDD`` strings to limit a run; an empty list
 means all available flights. Ambient outputs use the configured
 ``AmbientDataFiles/combined`` directory, and external-closure outputs use
-``ExternalClosure/Sphere_kappa0-cri1-33``. Before execution, each stage removes
+``ExternalClosure/SphereFine_SS&DustCoarse`` (the same name for ACTIVATE and PACE-PAX; superseded results are kept in ``ExternalClosure/archive``). Before execution, each stage removes
 previous generated external-closure files matching that stage's output patterns;
 source inputs, unrelated files, and subdirectories are preserved. Combined
 ambient products replace only their corresponding output files after successful
@@ -457,7 +457,7 @@ The prompt-based command sequence below is retained for historical reference.
 
 		cd ../ISARA_code
 		mkdir ../ISARA_data_files/ACTIVATE/ExternalClosure/
-		mkdir ../ISARA_data_files/ACTIVATE/ExternalClosure/Sphere_kappa0-cri1-33
+		mkdir ../ISARA_data_files/ACTIVATE/ExternalClosure/SphereFine_SS&DustCoarse
 		python3 
 
 	.. code-block:: python
@@ -467,7 +467,7 @@ The prompt-based command sequence below is retained for historical reference.
 		ACTIVATE
 		Sphere_kappa0-cri1-33
 		Sphere_kappa0-cri1-33
-		ExternalClosure/Sphere_kappa0-cri1-33
+		ExternalClosure/SphereFine_SS&DustCoarse
 		KingAir
 		Falcon
 		FalconLegID
