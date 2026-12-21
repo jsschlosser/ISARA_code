@@ -38,7 +38,8 @@ def cf19(data_path, data, Dims, GlobParams):
     :type GlobParams: dict
 
     .. note::
-       * Floating-point data (``float64``) is downcasted to single-precision (``f4``).
+       * Floating-point data (``float64``) is downcasted to single-precision (``f4``)
+         unless the key is overridden in the optional ``VariableDtypes`` dictionary.
        * 64-bit integer data (``int64``) is downcasted to standard integer (``i4``).
        * Deflate compression (``zlib=True``) is enabled by default at level 4.
        * Variable attributes defined as ``'unitless'`` are automatically replaced with ``'1'`` to adhere to CF conventions.
@@ -64,6 +65,7 @@ def cf19(data_path, data, Dims, GlobParams):
             dtype = 'f4' if values.dtype == 'float64' else (
                 'i4' if values.dtype == 'int64' else values.dtype
             )
+            dtype = data.get('VariableDtypes', {}).get(key, dtype)
             a = ncfile.createVariable(var_dirname, dtype, shap_keys, zlib=True, complevel=4)
             for name, value in data['VariableAttributes'][key].items():
                 if isinstance(value, str) and value == 'unitless':

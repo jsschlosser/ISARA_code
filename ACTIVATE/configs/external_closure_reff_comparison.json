@@ -1,0 +1,20 @@
+{
+  "data_root": "B:/ISARA_Repo/ISARA_data_files",
+  "campaign": "ACTIVATE",
+  "output_subdirectory": "ExternalClosure/ReffComparison",
+  "primary_aircraft": "KingAir",
+  "secondary_aircraft": "Falcon",
+  "poi_subdirectory": "FalconLegID",
+  "spherical_ambient_subdirectory": "AmbientDataFiles/combined-reff-comparison",
+  "nonspherical_ambient_subdirectories": [
+    "AmbientDataFiles/combined-reff-comparison",
+    "AmbientDataFiles/combined-reff-comparison"
+  ],
+  "rsp_subdirectory": "RSP",
+  "hsrl_subdirectory": "HSRL",
+  "flight_dates": [],
+  "spatial_separation_km": [15],
+  "time_separation_minutes": [6],
+  "aod_agreement_tolerance": 0.04,
+  "show_figures": false
+}

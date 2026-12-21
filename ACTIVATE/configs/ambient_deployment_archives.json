@@ -1,0 +1,13 @@
+{
+  "data_root": "B:\\ISARA_Repo\\ISARA_data_files",
+  "campaign": "ACTIVATE",
+  "input_subdirectory": "AmbientDataFiles\\combined",
+  "output_subdirectory": "AmbientDataFiles\\deployments",
+  "filename_regex": "activate-ISARAProducts-hu25_Analysis_(?P<date>[0-9]{8})_R7(?:_L[0-9]+)?\\.nc",
+  "archive_name_template": "activate-ISARAProducts-hu25_Analysis_{year}_R7.zip",
+  "deployments": [
+    {"name": "ACTIVATE 2020", "start_date": "2020-02-14", "end_date": "2020-09-30"},
+    {"name": "ACTIVATE 2021", "start_date": "2021-01-27", "end_date": "2021-06-30"},
+    {"name": "ACTIVATE 2022", "start_date": "2021-11-30", "end_date": "2022-06-18"}
+  ]
+}

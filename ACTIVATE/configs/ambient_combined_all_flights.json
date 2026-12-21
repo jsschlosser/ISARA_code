@@ -9,6 +9,7 @@
   "revision": "7",
   "update_description": "R7 combined coarse-assumption ambient product.",
   "flight_dates": [],
+  "reff_comparison": true,
   "coarse_shape_distribution": false,
   "coarse_lut": "AerosolLUT_1000_100_0.355_650bins_2325CRI_ln2rKr_Twomey.dat",
   "shape_distribution_file": null,

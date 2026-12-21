@@ -42,6 +42,12 @@ REVISION_HISTORY = (
     "before altitude averaging."
 )
 
+REFF_REVISION_ADDITION = (
+    "Added ambient fine and accumulation effective radii from archived dry SMPS+LAS "
+    "two-mode fits shifted by the ISARA growth factor, retained only for Pearson "
+    "R > 0.9, with fit quality statistics and native dry LAS and SMPS effective radii."
+)
+
 ASSUMPTION_NAMES = ("sphere", "sea_salt", "dust")
 CLOUD_LWC_SOURCES = ("LWC_CDP_MOORE_g/m3", "LWC_CAS_MOORE_g/m3")
 CLOUD_LWC_THRESHOLD = 0.001
@@ -244,6 +250,16 @@ def generate_combined(config_path, config, run_single):
         if assumption["coarse_cri_wavelength_dependent"]:
             raise ValueError("Combined products currently require constant coarse refractive indices.")
     campaign_dir = config["_data_root"] / config["campaign"]
+    fit_archive = None
+    if config.get("reff_comparison"):
+        if config["campaign"] != "ACTIVATE":
+            raise ValueError("The reff comparison currently supports ACTIVATE only.")
+        import reff_diagnostics
+        prefix = "activate-mrg-activate-large-smps_hu25"
+        fit_archive = reff_diagnostics.InternalFitArchive(
+            campaign_dir / "FitSDResults" / f"{prefix}_SD_Fit_Data.npy",
+            campaign_dir / "Retrievals" / f"{prefix}_DataRetrievals.npy",
+        )
     retrieval_dir = campaign_dir / config["retrieval_subdirectory"]
     prefix = f'{config["campaign"].lower()}-mrg{config["retrieval_prefix"]}_{config["reference_platform"]}'
     files = [
@@ -266,6 +282,14 @@ def generate_combined(config_path, config, run_single):
             print(f"No valid ambient retrievals for {filename}; no product written.")
             continue
         path, data, dims, attributes = combine_records(records, assumptions)
+        if fit_archive is not None:
+            reff_diagnostics.add_to_record(data, fit_archive, campaign_dir / "SDBinInfo")
+            attributes["revision_history"] += " " + REFF_REVISION_ADDITION
+            attributes["reff_comparison_note"] = (
+                "Includes additional fitted and native dry size-distribution effective-radius diagnostics."
+            )
+            attributes["reff_comparison_fit_source"] = fit_archive.fit_filename
+            attributes["reff_comparison_retrieval_source"] = fit_archive.collated_filename
         output = Path(path)
         with tempfile.NamedTemporaryFile(
             prefix=output.stem + ".", suffix=".tmp.nc", dir=output.parent, delete=False

@@ -224,8 +224,8 @@ This command runs only ambient-product generation and external closure; it
 does not rerun retrieval, collation, or internal closure. The supplied ACTIVATE
 external-closure configuration uses the archived comparison's limits of
 15 km spatial separation and 6 minutes temporal separation. To rerun only
-external closure using existing ambient products, omit the ``--ambient``
-arguments and pass ``--external`` with the desired configuration file.
+external closure using existing ambient products, pass ``--ambient`` with no
+configuration files and ``--external`` with the desired configuration file.
 
 The combined ambient JSON defines its retrieval-name prefix, three coarse-mode
 assumptions, input and output subdirectories, and optional flight-date filter.
@@ -285,10 +285,54 @@ longitude/latitude figure showing the mean in-situ profile location and the
 HSRL-2 and RSP profile locations, with great-circle distances labeled in km.
 The effective-radius profile panel labels in-situ fine and accumulation
 values separately from the RSP fine-mode retrieval.
+The 532-nm extinction cross-section panel compares in-situ fine and
+accumulation values with RSP fine when available. ISARA cross sections are
+the mode extinction coefficient divided by the corresponding mode number
+concentration before altitude averaging. The exported ISARA accumulation
+cross-section column likewise uses the accumulation, not fine, mode; its RSP
+comparison uses the RSP fine mode.
+
+For ACTIVATE, the production combined ambient configuration adds effective-radius
+diagnostics from the existing internal-closure two-lognormal fits. To create a
+separate comparison copy without repeating the optical calculations:
+
+.. code-block:: console
+
+   python reff_diagnostics.py --campaign-dir B:\ISARA_Repo\ISARA_data_files\ACTIVATE --input-dir B:\ISARA_Repo\ISARA_data_files\ACTIVATE\AmbientDataFiles\combined --output-dir B:\ISARA_Repo\ISARA_data_files\ACTIVATE\AmbientDataFiles\combined-reff-comparison
+   python ISARA_Workflow.py --ambient --external ACTIVATE\configs\external_closure_reff_comparison.json
+
+The output directory must not already contain the target files. Alternatively,
+``ACTIVATE/configs/ambient_combined_reff_comparison.json`` enables the same
+diagnostics during a full ambient generation. The comparison paths preserve the
+production R7 products and closure plots. The fit archive must match the collated
+retrievals and the corresponding flight data; mismatches stop processing.
+
+The fits are to the dry SMPS+LAS number distribution over its available size
+range, not a new fit to ambient data. Each fitted distribution is shifted by
+the ISARA growth factor, then integrated over 0.001--1 um and 0.1--1 um
+diameter for fine and accumulation reff, respectively, using exact truncated
+lognormal moments. The curve is
+extrapolated where these ranges extend beyond the measurements. Correlation is
+calculated for the original dry fit, not for the extrapolation. Fitted radii
+are retained only for correlation strictly greater than 0.9, before altitude
+averaging; invalid fits are omitted. Correlation and the base-10 logarithm of
+its p-value are retained as dry-fit diagnostics, including for cloudy or
+low-correlation samples. The status identifies rejected and cloudy samples.
+The correlation threshold does not validate the extrapolated radius.
+Coarse reff remains the unfitted ambient distribution value.
+The source LAS (diameter below 1 um) and SMPS reff values are native dry
+measurements, not ambient-adjusted. They integrate the available instrument
+bins, assuming constant dN/dlog10(D) within each bin; coverage fractions are
+saved in the products. Missing or negative bins are excluded, so incomplete
+coverage can bias these values. Cloudy samples are removed. Profile error
+bars represent altitude-bin variability, not uncertainty in the fit or
+extrapolation. A separate larger reff comparison profile accompanies each
+eligible multi-panel profile.
+
 The effective-variance panel shows the in-situ accumulation mode alongside
 the RSP fine-mode reference. The LDR panel identifies the instrument and
 wavelength of each series; HSRL uses diamonds and ISARA uses circles.
-Individual profile figures are saved only when more than five altitude bins
+Individual profile figures are saved only when at least four altitude bins
 contain finite paired in-situ and HSRL 532-nm extinction values. This
 figure-only threshold does not exclude profiles from the combined all-flight
 1-to-1 figure. Every panel of that figure includes only altitude bins with
@@ -310,8 +354,37 @@ depolarization ratio of a combined backscatter signal. HSRL 1064-nm extinction
 is derived using an assumed lidar ratio.
 Negative HSRL lidar-ratio samples are excluded before altitude averaging.
 
-The component profile shows accumulation-mode extinction, fine- and
-accumulation-mode backscatter, and selected total extinction and backscatter
+Package combined ACTIVATE ambient files by deployment with:
+
+.. code-block:: console
+
+   python package_ambient_deployments.py ACTIVATE\configs\ambient_deployment_archives.json
+
+The configuration selects files by a filename regular expression containing a
+named ``date`` group in YYYYMMDD format, and specifies inclusive deployment
+start and end dates. The archive template accepts ``{name}`` and ``{year}``,
+where the year is taken from the deployment end date. Archives are written to
+``AmbientDataFiles\deployments``. Existing archives are never overwritten, and
+missing deployments or invalid matched dates stop the operation.
+
+The coarse-inclusive number, surface-area, and volume size-distribution
+profiles use discrete color bins with finer bounds at coarse-mode
+concentrations. Each quantity uses the same scale for its fine and coarse
+diameters; these bounds differ from the fine-only profiles. Coarse
+distributions are interpolated separately for each sample onto the plotted
+diameter grid before altitude binning. Panel (a) shows only the stored dry
+fine-mode distribution. Panel (b) uses stored ambient fine-mode diameters,
+including diameters above 1 micrometre, and the ambient CAS distribution.
+For each sample, the fine distribution takes priority over CAS within its
+valid interpolation range (between the first and last positive fine-bin
+centres); above 1 micrometre CAS is used elsewhere. The overlapping
+measurements are not added. Number concentrations in both panels are at
+ambient temperature and pressure.
+Fine-only figures are saved when no coarse distribution is available; otherwise
+the coarse-inclusive figures replace them.
+
+The component profile shows fine- and accumulation-mode extinction and
+backscatter, and selected total extinction and backscatter
 at 355, 532, and 1064 nm. Coarse-mode extinction and backscatter are
 shown separately for altitude bins selected as sea-salt spheroids, dust
 spheroids, or spheres. The dust and sea-salt curves are alternative
@@ -319,6 +392,9 @@ coarse-mode assumptions selected using HSRL LDR and lidar ratio; they are not
 independently measured composition fractions. Spherical bins include fallbacks
 where classification inputs are missing. Accumulation is 0.1--1 micrometre
 diameter and is part of the fine mode, not an additional contribution to it.
+Horizontal bars show the sample standard deviation within each altitude bin,
+not propagated retrieval uncertainty. The binning convention records zero
+spread when a bin has fewer than two valid samples.
 
 The 532-nm coarse-to-total extinction profile and its column summary use
 binned coarse and total extinction at the same wavelength. The plotted spread

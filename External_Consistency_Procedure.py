@@ -29,6 +29,10 @@ from pathlib import Path
 
 MIN_TOTAL_AOD = 0.08
 MIN_FINE_AOD_FRACTION = 0.95
+COARSE_NUMBER_SD_BOUNDS = np.array(
+    [-1, 0, .01, .03, .1, .3, 1, 3, 10, 30, 100, 400, 1000, 5000, 12000]
+)
+SIZE_PROFILE_DIAMETER_GRID = np.logspace(-3, np.log10(20), 150)
 
 
 def _paired_extinction_mask(insitu, hsrl):
@@ -51,7 +55,7 @@ def _cloud_screened_leg_indices(indices, derived, time_count):
 
 
 def _plot_profile_has_enough_pairs(insitu, hsrl):
-    return np.count_nonzero(_paired_extinction_mask(insitu, hsrl)) > 5
+    return np.count_nonzero(_paired_extinction_mask(insitu, hsrl)) >= 4
 
 
 def _available_rsp_component_indices(rsp_dictionary, rsp_modes):
@@ -81,6 +85,64 @@ def _coarse_extinction_fraction(extinction, wavelength_index=1):
     return np.column_stack((fraction, spread))
 
 
+def _size_distribution_on_grid(diameter, number, target_diameter, min_valid):
+    """Interpolate one distribution and calculate its area and volume."""
+    valid = np.isfinite(diameter) & (diameter > 0) & np.isfinite(number) & (number > 0)
+    if np.count_nonzero(valid) < min_valid:
+        return np.full((len(target_diameter), 3), np.nan)
+    source_diameter = diameter[valid]
+    interpolated = pchip_interpolate(
+        np.log10(source_diameter), number[valid], np.log10(target_diameter)
+    )
+    interpolated = np.maximum(interpolated, 0)
+    interpolated[(target_diameter < source_diameter.min()) |
+                 (target_diameter > source_diameter.max())] = 0
+    return np.column_stack((
+        interpolated,
+        np.pi * target_diameter**2 * interpolated,
+        np.pi * target_diameter**3 * interpolated / 6,
+    ))
+
+
+def _coarse_size_distribution(diameter, number, target_diameter):
+    return _size_distribution_on_grid(diameter, number, target_diameter, 3)
+
+
+def _fine_size_distributions(dry_diameter, ambient_diameter, number, target_diameter):
+    return (
+        _size_distribution_on_grid(dry_diameter, number, target_diameter, 2),
+        _size_distribution_on_grid(ambient_diameter, number, target_diameter, 2),
+    )
+
+
+def _merge_ambient_size_distributions(target_diameter, fine_diameter, fine_number,
+                                      fine_distribution, coarse_distribution):
+    """Prefer fine data over CAS within the fine interpolation range."""
+    valid = (np.isfinite(fine_diameter) & (fine_diameter > 0) &
+             np.isfinite(fine_number) & (fine_number > 0))
+    fine_support = np.zeros(len(target_diameter), dtype=bool)
+    if np.count_nonzero(valid) >= 2:
+        fine_support = ((target_diameter >= fine_diameter[valid].min()) &
+                        (target_diameter <= fine_diameter[valid].max()))
+    merged = fine_distribution.copy()
+    use_coarse = (target_diameter > 1) & ~fine_support
+    merged[use_coarse] = coarse_distribution[use_coarse]
+    return merged
+
+
+def _size_distribution_color_scale(bounds):
+    """Build the existing discrete jet scale with white, gray, and black ends."""
+    n_colors = len(bounds) - 1
+    colors = plt.get_cmap("jet", n_colors)(np.linspace(0, 1, n_colors))
+    colors[0] = [1, 1, 1, 1]
+    colors[-1] = [0, 0, 0, 1]
+    colors = np.vstack(([0.75, 0.75, 0.75, 1], colors))
+    cmap = ListedColormap(colors)
+    labels = [f"{value:g}" for value in bounds]
+    labels[0], labels[-2], labels[-1] = "", f">{labels[-2]}", ""
+    return cmap, mpl.colors.BoundaryNorm(bounds, cmap.N), labels
+
+
 def _plot_extinction_components(
     extinction, accumulation_ext, backscatter, accumulation_bsc,
     sea_salt, dust, altitude_km, wavelengths,
@@ -93,35 +155,50 @@ def _plot_extinction_components(
     spherical_mask = ~(sea_salt_mask | dust_mask)
     all_bins = np.ones(len(altitude_km), dtype=bool)
     altitude_km = np.asarray(altitude_km)
-    fig, axes = plt.subplots(2, len(wavelengths), figsize=(12, 10), sharey=True, squeeze=False)
+    fig, axes = plt.subplots(2, len(wavelengths), figsize=(7, 6.7), sharey=True, squeeze=False)
     for wavelength_index, wavelength in enumerate(wavelengths):
         for row, (data, accumulation, xlabel) in enumerate((
-            (extinction, accumulation_ext, r"Extinction (Mm$^{-1}$)"),
-            (backscatter, accumulation_bsc, r"Backscatter (Mm$^{-1}$ sr$^{-1}$)"),
+            (extinction, accumulation_ext, r"$C_{\rm ext}$ (Mm$^{-1}$)"),
+            (backscatter, accumulation_bsc, r"$C_{\rm bsc}$ (Mm$^{-1}$ sr$^{-1}$)"),
         )):
             ax = axes[row, wavelength_index]
             series = [
-                ("Coarse: sea-salt assumption", data[:, 1, wavelength_index, 0], sea_salt_mask, "tab:blue", "o"),
-                ("Coarse: dust assumption", data[:, 1, wavelength_index, 0], dust_mask, "tab:orange", "s"),
-                ("Coarse: spherical", data[:, 1, wavelength_index, 0], spherical_mask, "tab:gray", "x"),
-                ("Accumulation", accumulation[:, wavelength_index, 0], all_bins, "tab:green", "^"),
-                ("Total: selected model", data[:, -1, wavelength_index, 0], all_bins, "black", "d"),
+                ("Coarse: sea salt", data[:, 1, wavelength_index], sea_salt_mask, "tab:blue", "o"),
+                ("Coarse: dust", data[:, 1, wavelength_index], dust_mask, "tab:orange", "s"),
+                ("Coarse: spherical", data[:, 1, wavelength_index], spherical_mask, "tab:gray", "x"),
+                ("Fine", data[:, 0, wavelength_index], all_bins, "tab:purple", "v"),
+                ("Accumulation", accumulation[:, wavelength_index], all_bins, "tab:green", "^"),
+                ("Total: selected model", data[:, -1, wavelength_index], all_bins, "black", "d"),
             ]
-            if row == 1:
-                series.insert(3, ("Fine", data[:, 0, wavelength_index, 0], all_bins, "tab:purple", "v"))
             for label, values, mask, color, marker in series:
-                ax.plot(values[mask], altitude_km[mask], linestyle="none",
-                        marker=marker, markersize=4, color=color, label=label)
+                mean, spread = values[:, 0], values[:, 1]
+                valid_error = mask & np.isfinite(mean) & np.isfinite(spread) & (spread >= 0)
+                ax.errorbar(mean[valid_error], altitude_km[valid_error],
+                            xerr=spread[valid_error], fmt="none", ecolor=color,
+                            elinewidth=1.5, capsize=3)
+                ax.plot(mean[mask], altitude_km[mask], linestyle="none",
+                        marker=marker, markersize=7.5, color=color,
+                        markeredgecolor=color if marker == "x" else "black",
+                        markeredgewidth=1.5, label=label)
             if row == 0:
-                ax.set_title(f"{wavelength} nm")
-            ax.set_xlabel(xlabel)
+                ax.set_title(f"{wavelength} nm", fontsize=14)
+            ax.set_xlabel(xlabel, fontsize=14)
             ax.set_xlim(left=0)
             ax.set_ylim(0, 6)
-            ax.grid(True, linestyle=":", alpha=0.6)
+            ax.set_yticks(np.arange(0, 6))
+            ax.xaxis.set_major_locator(MaxNLocator(nbins=4))
+            for spine in ax.spines.values():
+                spine.set_linewidth(2)
+            ax.tick_params(direction="in", length=8, width=2, labelsize=14)
+            ax.add_artist(AnchoredText(
+                f"({chr(ord('a') + row * len(wavelengths) + wavelength_index)})",
+                prop=dict(size=14), frameon=False, loc="upper right",
+            ))
     for row in range(2):
-        axes[row, 0].set_ylabel("Altitude (km)")
-        axes[row, -1].legend(fontsize=7, loc="best")
-    fig.tight_layout()
+        axes[row, 0].set_ylabel("Altitude (km)", fontsize=14)
+    handles, labels = axes[0, 0].get_legend_handles_labels()
+    fig.legend(handles, labels, loc="lower center", ncol=3, fontsize=9)
+    fig.tight_layout(rect=(0, 0.09, 1, 1))
     return fig
 
 
@@ -235,7 +312,69 @@ def _plot_accumulation_veff(ax, veff, altitude_km, line_width,
     ax.legend(fontsize=6, loc="upper left")
 
 
-def _plot_fine_accumulation_reff(ax, reff, altitude_km, line_width, rsp_value=None, rsp_uncertainty=None):
+def _extinction_cross_section(extinction, number):
+    extinction = np.asarray(extinction, dtype=float)
+    number = np.asarray(number, dtype=float)
+    return np.divide(
+        extinction, number, out=np.full_like(extinction, np.nan),
+        where=np.isfinite(extinction) & np.isfinite(number) & (number > 0),
+    )
+
+
+def _plot_cross_section_profiles(ax, cross_sections, altitude_km, line_width,
+                                 rsp_value=None, rsp_uncertainty=None):
+    upper = ax.get_xlim()[1]
+    for index, label, color, marker in (
+        (0, "ISARA fine", "black", "o"),
+        (-1, "ISARA accumulation", "tab:blue", "^"),
+    ):
+        values = cross_sections[:, index, 1, 0]
+        spread = cross_sections[:, index, 1, 1]
+        ax.errorbar(values, altitude_km, xerr=spread, fmt=marker, color=color,
+                    markeredgecolor="black", markeredgewidth=1, markersize=5,
+                    elinewidth=line_width, capsize=3, linestyle="none", label=label)
+        finite = np.isfinite(values)
+        if np.any(finite):
+            errors = np.where(np.isfinite(spread[finite]), np.abs(spread[finite]), 0)
+            upper = max(upper, np.max(values[finite] + errors))
+    if rsp_value is not None and np.isfinite(rsp_value):
+        bound = rsp_value
+        if rsp_uncertainty is not None and np.isfinite(rsp_uncertainty) and rsp_uncertainty >= 0:
+            ax.axvspan(rsp_value - rsp_uncertainty, rsp_value + rsp_uncertainty,
+                       alpha=0.3, color="xkcd:fuchsia")
+            bound += rsp_uncertainty
+        ax.axvline(rsp_value, color="xkcd:fuchsia", linestyle="--",
+                   linewidth=line_width, label="RSP fine")
+        upper = max(upper, bound)
+    ax.set_xlim(0, np.ceil(upper / 0.03) * 0.03)
+    ax.legend(fontsize=6, loc="best")
+
+
+def _reff_comparison_series(derived, indices):
+    keys = ("fitted_fine_amb_r_eff", "fitted_accumulation_amb_r_eff",
+            "reff_fit_correlation", "reff_fit_status", "las_dry_r_eff", "smps_dry_r_eff")
+    available = [key in derived for key in keys]
+    if not any(available):
+        return {}
+    if not all(available):
+        raise ValueError("Ambient reff comparison diagnostics are incomplete.")
+    correlation = np.ma.asarray(derived["reff_fit_correlation"], dtype=float).filled(np.nan)[indices]
+    status = np.asarray(derived["reff_fit_status"])[indices]
+    output = {}
+    for mode in ("fine", "accumulation"):
+        values = np.ma.asarray(derived[f"fitted_{mode}_amb_r_eff"], dtype=float).filled(np.nan)[indices]
+        output[f"fitted_{mode}_high"] = np.where(
+            (status == 0) & (correlation > 0.9), values, np.nan
+        )
+    for instrument in ("las", "smps"):
+        output[f"{instrument}_dry_reff"] = np.ma.asarray(
+            derived[f"{instrument}_dry_r_eff"], dtype=float
+        ).filled(np.nan)[indices]
+    return output
+
+
+def _plot_fine_accumulation_reff(ax, reff, altitude_km, line_width, rsp_value=None,
+                                 rsp_uncertainty=None, comparisons=None):
     """Plot in-situ fine and accumulation radii alongside the RSP fine radius."""
     upper_bounds = []
     for mode_index, label, color, marker in (
@@ -254,6 +393,27 @@ def _plot_fine_accumulation_reff(ax, reff, altitude_km, line_width, rsp_value=No
             errors = np.where(np.isfinite(uncertainty[finite]), np.abs(uncertainty[finite]), 0)
             upper_bounds.extend(values[finite] + errors)
 
+    styles = (
+        ("fitted_fine_high", "Fit fine, R > 0.9", "tab:green", "s", True),
+        ("fitted_accumulation_high", "Fit accumulation, R > 0.9", "tab:purple", "D", True),
+        ("las_dry_reff", "LAS dry, D < 1 um", "tab:orange", "v", True),
+        ("smps_dry_reff", "SMPS dry", "tab:red", "P", True),
+    )
+    for key, label, color, marker, filled in styles:
+        if comparisons is None or key not in comparisons:
+            continue
+        values, uncertainty = comparisons[key][:, 0], comparisons[key][:, 1]
+        finite = np.isfinite(values)
+        if not np.any(finite):
+            continue
+        ax.errorbar(
+            values, altitude_km, xerr=uncertainty, fmt=marker, color=color,
+            markerfacecolor=color if filled else "none", markersize=4,
+            elinewidth=line_width, capsize=2, linestyle="none", label=label,
+        )
+        errors = np.where(np.isfinite(uncertainty[finite]), np.abs(uncertainty[finite]), 0)
+        upper_bounds.extend(values[finite] + errors)
+
     if rsp_value is not None and np.isfinite(rsp_value):
         upper = rsp_value
         if rsp_uncertainty is not None and np.isfinite(rsp_uncertainty) and rsp_uncertainty >= 0:
@@ -264,7 +424,8 @@ def _plot_fine_accumulation_reff(ax, reff, altitude_km, line_width, rsp_value=No
 
     upper_limit = max(0.25, np.ceil((max(upper_bounds, default=0) + 0.01) / 0.05) * 0.05)
     ax.set_xlim(0, upper_limit)
-    ax.legend(fontsize=7, loc="best")
+    has_comparisons = comparisons is not None and any(key in comparisons for key, *_ in styles)
+    ax.legend(fontsize=6 if has_comparisons else 7, loc="best")
 
 
 def _fine_aod_quality_mask(total_aod, fine_aod):
@@ -780,7 +941,7 @@ def CaseStudy(
     HSRLAerosolType["untyped_ambiguous_1"] = 9
     HSRLAerosolType["untyped_ambiguous_2"] = 10
     D_grd = {}
-    D_grd["dpg"] = np.logspace(-3,np.log10(20),50)
+    D_grd["dpg"] = SIZE_PROFILE_DIAMETER_GRID
 
     IS_Dataset_spheres = Dataset(Insitu_Spherical_Retrieval_filename,'r')
     IS_Dataset_nonspheres = {}
@@ -1013,6 +1174,7 @@ def CaseStudy(
             Collocated_data["IS_Data"]["dpgf_dry"] = derived_dict_spheres['dry_geometric_mean_diameter'][indx1,:]
             Collocated_data["IS_Data"]["dpuf_dry"] = derived_dict_spheres['dry_upper_cutoff_diameter'][indx1,:]
             Collocated_data["IS_Data"]["dplf_dry"] = derived_dict_spheres['dry_lower_cutoff_diameter'][indx1,:]
+            Collocated_data["IS_Data"].update(_reff_comparison_series(derived_dict_spheres, indx1))
             if coarseflg is not None: 
                 Collocated_data["IS_Data"]["dndlogdp_coarse"] = coarse_dndlogdp[indx1,:]
                 Collocated_data["IS_Data"]["N5"] = N_5um[indx1]
@@ -1040,7 +1202,10 @@ def CaseStudy(
             Collocated_data["IS_Data"]["reff"][:,-1] = derived_dict_spheres[f"accumulation_amb_r_eff"][indx1]
             Collocated_data["IS_Data"]["veff"][:,-1] = derived_dict_spheres[f"accumulation_amb_v_eff"][indx1]
             for iwvl in range(n_wvl):
-                Collocated_data["IS_Data"]["crs"][:,-1,iwvl] = derived_dict_spheres[f"accumulation_amb_ext_coef"][indx1,wvl_ID[iwvl]]/derived_dict_spheres[f"accumulation_amb_ext_coef"][indx1,wvl_ID[iwvl]]
+                Collocated_data["IS_Data"]["crs"][:,-1,iwvl] = _extinction_cross_section(
+                    derived_dict_spheres["accumulation_amb_ext_coef"][indx1,wvl_ID[iwvl]],
+                    derived_dict_spheres["accumulation_amb_N"][indx1],
+                )
                 Collocated_data["IS_Data"]["accumulation_ext"][:,iwvl] = derived_dict_spheres["accumulation_amb_ext_coef"][indx1,wvl_ID[iwvl]]
                 Collocated_data["IS_Data"]["accumulation_bsc"][:,iwvl] = derived_dict_spheres["accumulation_amb_back_coef"][indx1,wvl_ID[iwvl]]
             for im in range(n_modes):
@@ -1224,11 +1389,11 @@ def CaseStudy(
     xtks = {}
     xtks['Na'] = range(0,2250,250)#range(0,4000,500)
     xtks['kext532'] = np.arange(0,0.1,0.01)
-    xtks['ldr532'] = np.arange(0,0.24,0.02)
+    xtks['ldr532'] = np.linspace(0,0.3,7)
     xtks['RH'] = np.arange(10,90,10)
-    xtks['kappa'] = np.arange(0,0.2,0.02)
-    xtks['rri'] = np.arange(1.46,1.56,0.02)
-    xtks['iri'] = np.arange(0,0.033,0.003)        
+    xtks['kappa'] = np.linspace(0,0.3,7)
+    xtks['rri'] = np.linspace(1.44,1.56,7)
+    xtks['iri'] = np.linspace(0,0.05,11)
     xtks['ssa'] = np.arange(0.7,1.05,0.05)
     xtks['ext355'] = range(0,200,20)
     xtks['ext532'] = range(0,100,10)
@@ -1287,7 +1452,7 @@ def CaseStudy(
         ax0[0,2].set_xlim(xtks['ldr532'][0],xtks['ldr532'][-1])     
         xtklbls = ["%0.2f"%ix for ix in xtks['ldr532']]
         xtklbls[0] = "0"
-        ax0[0,2].set_xticks(xtks['ldr532'][0:-1:3], xtklbls[0:-1:3])
+        ax0[0,2].set_xticks(xtks['ldr532'][::2], xtklbls[::2])
         for axis in ['top','bottom','left','right']:
             ax0[0,2].spines[axis].set_linewidth(2)     
         ax0[0,2].tick_params(direction='in', length=8, width=2) # set inside facing ticks, ticklength, and tick line width
@@ -1322,7 +1487,7 @@ def CaseStudy(
             label.set_horizontalalignment('center')
         xtklbls = ["%0.2f"%ix for ix in xtks['kappa']]
         xtklbls[0] = "0"
-        ax0[1,0].set_xticks(xtks['kappa'][0:-1:3], xtklbls[0:-1:3])
+        ax0[1,0].set_xticks(xtks['kappa'][::2], xtklbls[::2])
         ax0[1,0].set_yticks(ytks, ytklbls_int)
         fig0_ate = AnchoredText(f"(e)", prop=dict(size=fs), frameon=False, loc='upper right')
         ax0[1,0].set_axisbelow(False)    
@@ -1338,7 +1503,7 @@ def CaseStudy(
         ytklbls = ytklbls_null
         ytklbls[0] = ""
         xtklbls = ["%0.2f"%ix for ix in xtks['rri']]
-        ax0[1,1].set_xticks(xtks['rri'][0:-1:3], xtklbls[0:-1:3])
+        ax0[1,1].set_xticks(xtks['rri'][::2], xtklbls[::2])
         ax0[1,1].set_yticks(ytks, ytklbls)
         fig0_atf = AnchoredText(f"(f)", prop=dict(size=fs), frameon=False, loc='upper right')
         ax0[1,1].set_axisbelow(False)
@@ -1352,9 +1517,7 @@ def CaseStudy(
         for label in ax0[1,2].get_xticklabels():
             label.set_horizontalalignment('center')
         ytklbls = ytklbls_null
-        xtklbls = ["%0.02f"%ix for ix in xtks['iri']]
-        xtklbls[0] = "0"
-        ax0[1,2].set_xticks(xtks['iri'][0:-1:3], xtklbls[0:-1:3])
+        ax0[1,2].set_xticks([0, 0.025, 0.05], ["0", "0.025", "0.05"])
         ax0[1,2].set_yticks(ytks, ytklbls)
         fig0_atg = AnchoredText(f"(g)", prop=dict(size=fs), frameon=False, loc='upper right')
         ax0[1,2].set_axisbelow(False)
@@ -1630,7 +1793,7 @@ def CaseStudy(
         ax3[0].tick_params(axis='both',which="minor",direction='inout', length=8, width=1.5) # set inside facing ticks, ticklength, and tick line width
         for label in ax3[0].get_xticklabels():
            label.set_horizontalalignment('center')
-        fig3_ata = AnchoredText('(a)', prop=dict(size=fs), frameon=False, loc='upper left')
+        fig3_ata = AnchoredText('(a) Dry fine', prop=dict(size=fs), frameon=False, loc='upper left')
         ax3[1].set_facecolor(gry)
         ax3[1].set_ylabel("Altitude (km)") #,,fontsize=40font='serif',fontname="Times New Roman"
         ax3[1].set_xlabel(r"$D$ (nm)") 
@@ -1647,7 +1810,7 @@ def CaseStudy(
         ax3[1].tick_params(axis='both', which="minor", direction='inout', length=8, width=1.5) # set inside facing ticks, ticklength, and tick line width
         for label in ax3[1].get_xticklabels():
            label.set_horizontalalignment('center')
-        fig3_atb = AnchoredText('(b)', prop=dict(size=fs), frameon=False, loc='upper left')
+        fig3_atb = AnchoredText('(b) Ambient', prop=dict(size=fs), frameon=False, loc='upper left')
         cax3 = plt.axes([0.765, 0.1, 0.055, 0.85])
         #plt.tight_layout()            
         plt.subplots_adjust(left=0.10, bottom=0.16, right=0.74, top=0.95)#
@@ -1683,7 +1846,7 @@ def CaseStudy(
         ax4[0].tick_params(axis='both',which="minor",direction='inout', length=8, width=1.5) # set inside facing ticks, ticklength, and tick line width
         for label in ax4[0].get_xticklabels():
            label.set_horizontalalignment('center')
-        fig4_ata = AnchoredText('(a)', prop=dict(size=fs), frameon=False, loc='upper left')
+        fig4_ata = AnchoredText('(a) Dry fine', prop=dict(size=fs), frameon=False, loc='upper left')
         ax4[1].set_facecolor(gry)
         ax4[1].set_ylabel("Altitude (km)") #,,fontsize=40font='serif',fontname="Times New Roman"
         ax4[1].set_xlabel(r"$D$ (nm)") 
@@ -1700,7 +1863,7 @@ def CaseStudy(
         ax4[1].tick_params(axis='both', which="minor", direction='inout', length=8, width=1.5) # set inside facing ticks, ticklength, and tick line width
         for label in ax4[1].get_xticklabels():
            label.set_horizontalalignment('center')
-        fig4_atb = AnchoredText('(b)', prop=dict(size=fs), frameon=False, loc='upper left')
+        fig4_atb = AnchoredText('(b) Ambient', prop=dict(size=fs), frameon=False, loc='upper left')
         cax4 = plt.axes([0.765, 0.1, 0.055, 0.85])
         #plt.tight_layout()            
         plt.subplots_adjust(left=0.10, bottom=0.16, right=0.74, top=0.95)#
@@ -1736,7 +1899,7 @@ def CaseStudy(
         ax5[0].tick_params(axis='both',which="minor",direction='inout', length=8, width=1.5) # set inside facing ticks, ticklength, and tick line width
         for label in ax5[0].get_xticklabels():
            label.set_horizontalalignment('center')
-        fig5_ata = AnchoredText('(a)', prop=dict(size=fs), frameon=False, loc='upper left')
+        fig5_ata = AnchoredText('(a) Dry fine', prop=dict(size=fs), frameon=False, loc='upper left')
         ax5[1].set_facecolor(gry)
         ax5[1].set_ylabel("Altitude (km)") #,,fontsize=40font='serif',fontname="Times New Roman"
         ax5[1].set_xlabel(r"$D$ (nm)") 
@@ -1753,7 +1916,7 @@ def CaseStudy(
         ax5[1].tick_params(axis='both', which="minor", direction='inout', length=8, width=1.5) # set inside facing ticks, ticklength, and tick line width
         for label in ax5[1].get_xticklabels():
            label.set_horizontalalignment('center')
-        fig5_atb = AnchoredText('(b)', prop=dict(size=fs), frameon=False, loc='upper left')
+        fig5_atb = AnchoredText('(b) Ambient', prop=dict(size=fs), frameon=False, loc='upper left')
         cax5 = plt.axes([0.765, 0.1, 0.055, 0.85])
         #plt.tight_layout()            
         plt.subplots_adjust(left=0.10, bottom=0.16, right=0.74, top=0.95)
@@ -1958,50 +2121,27 @@ def CaseStudy(
                 plt.close(fig_location)
             fine_sd_adj_time = np.full((leg_dur,len(D_grd["dpg"]),3),np.nan)
             coarse_sd_time = np.full((leg_dur,len(D_grd["dpg"]),3),np.nan)
+            ambient_sd_time = np.full((leg_dur,len(D_grd["dpg"]),3),np.nan)
             fine_sd_time = np.full((leg_dur,len(D_grd["dpg"]),3),np.nan)
-            kappa_fine = Collocated_data_final[legid]["IS_Data"]["kappa"]
-            rri_fine = Collocated_data_final[legid]["IS_Data"]["rri"][:,0,1]
-            RH = Collocated_data_final[legid]["IS_Data"]["rh"]
-            gf = np.power((1+kappa_fine*RH/(100-RH)),1/3)
-            gf = np.where(gf == '--', np.nan, gf)
-            gf[(rri_fine>0&(RH<40)&np.isnan(kappa_fine))]=1
             sd_f = Collocated_data_final[legid]["IS_Data"]["dndlogdp_fine"]
-            dpg_f = Collocated_data_final[legid]["IS_Data"]["dpgf"]
+            dpg_f_dry = Collocated_data_final[legid]["IS_Data"]["dpgf_dry"]
+            dpg_f_ambient = Collocated_data_final[legid]["IS_Data"]["dpgf"]
             for i_time in range(leg_dur):
-                nonzerovals = np.where(((dpg_f[i_time,:])>0)& (sd_f[i_time,:]>0))
-                if np.nansum(nonzerovals)>0:
-                    dpg_f_i = np.squeeze(dpg_f[i_time,nonzerovals])
-                    sd_f_i = np.squeeze(sd_f[i_time,nonzerovals])
-                    target_sd_n = pchip_interpolate(np.log10(dpg_f_i), sd_f_i, np.log10(D_grd["dpg"]))
-                    target_sd_n = np.maximum(target_sd_n, 0.0)# Ensure no non-physical negative concentrations near the tails
-                    out_of_bounds = np.where((D_grd["dpg"] < np.nanmin(dpg_f_i)) | (D_grd["dpg"] > np.nanmax(dpg_f_i)))[0] # search for values outside of measured size ranges.
-                    target_sd_n[out_of_bounds] = 0 # set concentrations corresponding of non-measured sizes to zero
-                    fine_sd_time[i_time,:,0] = target_sd_n
-                    fine_sd_time[i_time,:,1] = np.pi*(D_grd["dpg"]**2)*target_sd_n
-                    fine_sd_time[i_time,:,2] = np.pi*(D_grd["dpg"]**3)*target_sd_n/6                
-                    dpg_amb = gf[i_time]*dpg_f_i
-                    if gf[i_time]>0:
-                        target_sd_n = pchip_interpolate(np.log10(dpg_amb), sd_f_i, np.log10(D_grd["dpg"]))# Interpolate dN/dlogDp curve in log10(Dp) space; PCHIP prevents non-physical negative concentrations or artificial oscillations
-                        target_sd_n = np.maximum(target_sd_n, 0.0)# Ensure no non-physical negative concentrations near the tails
-                        out_of_bounds = np.where((D_grd["dpg"] < np.nanmin(dpg_amb)) | (D_grd["dpg"] > np.nanmax(dpg_amb)))[0] # search for values outside of measured size ranges.
-                        target_sd_n[out_of_bounds] = 0 # set concentrations corresponding of non-measured sizes to zero
-                        fine_sd_adj_time[i_time,:,0] = target_sd_n
-                        fine_sd_adj_time[i_time,:,1] = (np.pi)*((D_grd["dpg"])**2)*target_sd_n
-                        fine_sd_adj_time[i_time,:,2] = (np.pi)*((D_grd["dpg"])**3)*target_sd_n/6  
+                fine_sd_time[i_time], fine_sd_adj_time[i_time] = _fine_size_distributions(
+                    dpg_f_dry[i_time], dpg_f_ambient[i_time], sd_f[i_time], D_grd["dpg"]
+                )
                       
                 if coarseflg is not None:
                     sdnc_i = Collocated_data_final[legid]["IS_Data"]["dndlogdp_coarse"][i_time,:]
-                    nonzerovals = np.where(((sdnc_i)>0))[0]
-                    if len(sdnc_i[nonzerovals])>2:
-                        target_sd_n = pchip_interpolate(np.log10(coarse_diameter[nonzerovals]), sdnc_i[nonzerovals].T, np.log10(D_grd["dpg"]))# Interpolate dN/dlogDp curve in log10(Dp) space; PCHIP prevents non-physical negative concentrations or artificial oscillations
-                        target_sd_n = np.maximum(target_sd_n, 0.0)# Ensure no non-physical negative concentrations near the tails
-                        out_of_bounds = np.where((D_grd["dpg"] < np.nanmin(coarse_diameter[nonzerovals])) | (D_grd["dpg"] > np.nanmax(coarse_diameter[nonzerovals])))[0] # search for values outside of measured size ranges.
-                        target_sd_n[out_of_bounds] = 0 # set concentrations corresponding of non-measured sizes to zero
-                        coarse_sd_time[:,:,0] = target_sd_n
-                        coarse_sd_time[:,:,1] = (coarse_sd_time[:,:,0])*np.pi*(D_grd["dpg"]**2)
-                        coarse_sd_time[:,:,2] = (coarse_sd_time[:,:,0])*np.pi*(D_grd["dpg"]**3)/6
+                    coarse_sd_time[i_time] = _coarse_size_distribution(
+                        coarse_diameter, sdnc_i, D_grd["dpg"]
+                    )
+                    ambient_sd_time[i_time] = _merge_ambient_size_distributions(
+                        D_grd["dpg"], dpg_f_ambient[i_time], sd_f[i_time],
+                        fine_sd_adj_time[i_time], coarse_sd_time[i_time],
+                    )
             if coarseflg is not None:            
-                sd_c = bin_data(is_alt,coarse_sd_time,altgrid,is_bin_indices)
+                ambient_sd = bin_data(is_alt,ambient_sd_time,altgrid,is_bin_indices)
             
             fine_sd_adj = bin_data(is_alt,fine_sd_adj_time,altgrid,is_bin_indices)
             fine_sd = bin_data(is_alt,fine_sd_time,altgrid,is_bin_indices)
@@ -2133,10 +2273,10 @@ def CaseStudy(
                 ax0[0,0].errorbar(X_alt["N"][:,-1,0], altgrid/1000, xerr=X_alt["N"][:,-1,1], linestyle='none', elinewidth=lw, ecolor='k', capsize=3)          #
                 ax0[0,0].plot(X_alt["N"][:,-1,0], altgrid/1000, 'dk', markeredgewidth=1.5, markersize=7.5, markeredgecolor='k')       
                 ax0[0,0].add_artist(fig0_ata)             
-                ax0[0,1].axvspan(rsp_dat["crs"][0,1]-rsp_dat["crs_unc"][0,1], rsp_dat["crs"][0,1]+rsp_dat["crs_unc"][0,1], alpha=0.3, color='xkcd:fuchsia')
-                ax0[0,1].vlines(rsp_dat["crs"][0,1],0,10, colors='xkcd:fuchsia', linestyles='dashed',linewidth=lw) 
-                ax0[0,1].errorbar(Alt_Binned_IS_data["crs"][:,0,1,0], altgrid/1000, xerr=Alt_Binned_IS_data["crs"][:,0,1,1], linestyle='none', elinewidth=lw, ecolor='k', capsize=3)        
-                ax0[0,1].plot(Alt_Binned_IS_data["crs"][:,0,1,0], altgrid/1000, 'ok', markeredgewidth=1.5, markersize=7.5, markeredgecolor='k')     #
+                _plot_cross_section_profiles(
+                    ax0[0,1], Alt_Binned_IS_data["crs"], altgrid/1000, lw,
+                    rsp_dat["crs"][0,1], rsp_dat["crs_unc"][0,1],
+                )
                 ax0[0,1].add_artist(fig0_atb)
                 _plot_ldr_profiles(
                     ax0[0,2], Y_alt["ldr"], X_alt["ldr"][:,-1,:,:],
@@ -2194,6 +2334,7 @@ def CaseStudy(
                 _plot_fine_accumulation_reff(
                     ax0[2,0], Alt_Binned_IS_data["reff"], altgrid/1000, lw,
                     rsp_dat["reff"][0], rsp_dat["reff_unc"][0],
+                    comparisons=Alt_Binned_IS_data,
                 )
                 ax0[2,0].add_artist(fig2_ati)
                 rsp_coarse_styles = [
@@ -2259,8 +2400,9 @@ def CaseStudy(
                 ax0[0,0].errorbar(X_alt["N"][:,-1,0], altgrid/1000, xerr=X_alt["N"][:,-1,1], linestyle='none', elinewidth=lw, ecolor='k', capsize=3)          #
                 ax0[0,0].plot(X_alt["N"][:,-1,0], altgrid/1000, 'dk', markeredgewidth=1.5, markersize=7.5, markeredgecolor='k')       
                 ax0[0,0].add_artist(fig0_ata)             
-                ax0[0,1].errorbar(Alt_Binned_IS_data["crs"][:,0,1,0], altgrid/1000, xerr=Alt_Binned_IS_data["crs"][:,0,1,1], linestyle='none', elinewidth=lw, ecolor='k', capsize=3)        
-                ax0[0,1].plot(Alt_Binned_IS_data["crs"][:,0,1,0], altgrid/1000, 'ok', markeredgewidth=1.5, markersize=7.5, markeredgecolor='k')     #
+                _plot_cross_section_profiles(
+                    ax0[0,1], Alt_Binned_IS_data["crs"], altgrid/1000, lw,
+                )
                 ax0[0,1].add_artist(fig0_atb)
                 _plot_ldr_profiles(
                     ax0[0,2], Y_alt["ldr"], X_alt["ldr"][:,-1,:,:],
@@ -2288,6 +2430,7 @@ def CaseStudy(
                 ax0[1,3].add_artist(fig0_ath)      
                 _plot_fine_accumulation_reff(
                     ax0[2,0], Alt_Binned_IS_data["reff"], altgrid/1000, lw,
+                    comparisons=Alt_Binned_IS_data,
                 )
                 ax0[2,0].add_artist(fig2_ati)
                 ax0[2,1].errorbar(Alt_Binned_IS_data["reff"][:,1,0], altgrid/1000, xerr=Alt_Binned_IS_data["reff"][:,1,1], linestyle='none', elinewidth=lw, ecolor='k', capsize=3) 
@@ -2307,6 +2450,26 @@ def CaseStudy(
                         for artist in ax0[panls,panls2].lines + ax0[panls,panls2].collections:
                             artist.remove()
             plt.close(fig0)
+            if "fitted_fine_high" in Alt_Binned_IS_data:
+                fig_reff, ax_reff = plt.subplots(figsize=(7, 6))
+                _plot_fine_accumulation_reff(
+                    ax_reff, Alt_Binned_IS_data["reff"], altgrid / 1000, lw,
+                    None if rsp_dat is None else rsp_dat["reff"][0],
+                    None if rsp_dat is None else rsp_dat["reff_unc"][0],
+                    comparisons=Alt_Binned_IS_data,
+                )
+                ax_reff.set_xlabel("Effective radius (um)")
+                ax_reff.set_ylabel("Altitude (km)")
+                ax_reff.set_ylim(0, 6)
+                ax_reff.grid(True, linestyle=":", alpha=0.6)
+                for text in ax_reff.get_legend().get_texts():
+                    text.set_fontsize(9)
+                fig_reff.tight_layout()
+                fig_reff.savefig(
+                    f"{filename_prefix}-External_Closure_reff_comparison_alt_{legid}_{ouput_filename_suffix}.png",
+                    dpi=300,
+                )
+                plt.close(fig_reff)
             accumulation_veff = Alt_Binned_IS_data["veff"][:, -1, :]
             accumulation_veff_values = accumulation_veff[:, 0]
             accumulation_veff_uncertainties = accumulation_veff[:, 1]
@@ -2388,7 +2551,8 @@ def CaseStudy(
             cbar.outline.set_linewidth(1.5)
             cbar.ax.tick_params(length=8, width=1.5, which="major")
             cbar.set_label(r"$\dfrac{{\rm d}N}{{\rm d} \log D} \ (\rm cm^{-3})$",labelpad=-40)
-            fig3.savefig(f"{filename_prefix}-External_Closure_SD_alt_{legid}_{ouput_filename_suffix}", dpi=300)
+            if coarseflg is None:
+                fig3.savefig(f"{filename_prefix}-External_Closure_SD_alt_{legid}_{ouput_filename_suffix}", dpi=300)
             for panls in range(len(ax3)):
                 for artist in ax3[panls].lines + ax3[panls].collections:
                     artist.remove()
@@ -2403,7 +2567,8 @@ def CaseStudy(
             cbar.outline.set_linewidth(1.5)
             cbar.ax.tick_params(length=8, width=1.5, which="major")
             cbar.set_label(r"$\dfrac{{\rm d}S}{{\rm d} \log D} \ (\rm \mu m^2 \ cm^{-3})$",labelpad=-35)
-            fig4.savefig(f"{filename_prefix}-External_Closure_SDA_alt_{legid}_{ouput_filename_suffix}", dpi=300)
+            if coarseflg is None:
+                fig4.savefig(f"{filename_prefix}-External_Closure_SDA_alt_{legid}_{ouput_filename_suffix}", dpi=300)
             for panls in range(len(ax4)):
                 for artist in ax4[panls].lines + ax4[panls].collections:
                     artist.remove()
@@ -2418,66 +2583,65 @@ def CaseStudy(
             cbar.outline.set_linewidth(1.5)
             cbar.ax.tick_params(length=8, width=1.5, which="major")
             cbar.set_label(r"$\dfrac{{\rm d}V}{{\rm d} \log D} \ (\rm \mu m^3 \ cm^{-3})$",labelpad=-5)
-            fig5.savefig(f"{filename_prefix}-External_Closure_SDV_alt_{legid}_{ouput_filename_suffix}", dpi=300)
+            if coarseflg is None:
+                fig5.savefig(f"{filename_prefix}-External_Closure_SDV_alt_{legid}_{ouput_filename_suffix}", dpi=300)
             for panls in range(len(ax5)):
                 for artist in ax5[panls].lines + ax5[panls].collections:
                     artist.remove()
             #plt.close(fig5)
             if coarseflg is not None:
                #
-                crsidx = np.where((coarse_diameter>1))[0]
-                finidx = np.where((D_grd["dpg"]<=1))[0]
-                im3 = ax3[0].pcolor(D_grd["dpg"][finidx]*1000,altgrid/1000, fine_sd[:,finidx,0,0], cmap=cmap3, norm=norm3)
-                im3 = ax3[0].pcolor(coarse_diameter[crsidx]*1000,altgrid/1000, sd_c[:,crsidx,0,0], cmap=cmap3, norm=norm3)
+                bounds3c = COARSE_NUMBER_SD_BOUNDS
+                bounds4c = np.array([-1, 0, .1, .3, 1, 2, 5, 10, 20, 50, 100, 400, 1000])
+                bounds5c = np.array([-1, 0, .01, .05, .1, .25, .5, 1, 2, 5, 10, 20, 50, 100])
+                cmap3c, norm3c, labels3c = _size_distribution_color_scale(bounds3c)
+                cmap4c, norm4c, labels4c = _size_distribution_color_scale(bounds4c)
+                cmap5c, norm5c, labels5c = _size_distribution_color_scale(bounds5c)
+                im3 = ax3[0].pcolor(D_grd["dpg"]*1000,altgrid/1000, fine_sd[:,:,0,0], cmap=cmap3c, norm=norm3c)
                 ax3[0].vlines(1000,0,10, colors='xkcd:fuchsia', linestyles='dashed',linewidth=lw)
                 ax3[0].add_artist(fig3_ata)   
-                im3 = ax3[1].pcolor(D_grd["dpg"][finidx]*1000,altgrid/1000, fine_sd_adj[:,finidx,0,0], cmap=cmap3, norm=norm3)
-                im3 = ax3[1].pcolor(coarse_diameter[crsidx]*1000,altgrid/1000, sd_c[:,crsidx,0,0], cmap=cmap3, norm=norm3)
+                im3 = ax3[1].pcolor(D_grd["dpg"]*1000,altgrid/1000, ambient_sd[:,:,0,0], cmap=cmap3c, norm=norm3c)
                 ax3[1].vlines(1000,0,10, colors='xkcd:fuchsia', linestyles='dashed',linewidth=lw)
                 ax3[1].add_artist(fig3_atb)
-                cbar =  plt.colorbar(im3,cax=cax3,cmap=cmap3, norm=norm3,boundaries=bounds3,ticks=bounds3)
-                cbar.set_ticklabels(boundsLbs3)    
+                cbar =  plt.colorbar(im3,cax=cax3,cmap=cmap3c, norm=norm3c,boundaries=bounds3c,ticks=bounds3c)
+                cbar.set_ticklabels(labels3c)
                 cbar.outline.set_linewidth(1.5)
                 cbar.ax.tick_params(length=8, width=1.5, which="major")
-                cbar.set_label(r"$\dfrac{{\rm d}N}{{\rm d} \log D} \ (\rm cm^{-3})$",labelpad=-20)
-                fig3.savefig(f"{filename_prefix}-External_Closure_SD_coarse_alt_{legid}_{ouput_filename_suffix}", dpi=300)
+                cbar.set_label(r"$\dfrac{{\rm d}N}{{\rm d} \log D} \ (\rm cm^{-3})$",labelpad=2)
+                fig3.savefig(f"{filename_prefix}-External_Closure_SD_coarse_alt_{legid}_{ouput_filename_suffix}", dpi=300, bbox_inches="tight")
                 for panls in range(len(ax3)):
                     for artist in ax3[panls].lines + ax3[panls].collections:
                         artist.remove()
                 
                #
-                im4 = ax4[0].pcolor(D_grd["dpg"][finidx]*1000,altgrid/1000, fine_sd[:,finidx,1,0], cmap=cmap4, norm=norm4)
-                im4 = ax4[0].pcolor(coarse_diameter[crsidx]*1000,altgrid/1000, sd_c[:,crsidx,1,0], cmap=cmap4, norm=norm4)
+                im4 = ax4[0].pcolor(D_grd["dpg"]*1000,altgrid/1000, fine_sd[:,:,1,0], cmap=cmap4c, norm=norm4c)
                 ax4[0].vlines(1000,0,10, colors='xkcd:fuchsia', linestyles='dashed',linewidth=lw)    
                 ax4[0].add_artist(fig4_ata)  
-                im4 = ax4[1].pcolor(D_grd["dpg"][finidx]*1000,altgrid/1000, fine_sd_adj[:,finidx,1,0], cmap=cmap4, norm=norm4) 
-                im4 = ax4[1].pcolor(coarse_diameter[crsidx]*1000,altgrid/1000, sd_c[:,crsidx,1,0], cmap=cmap4, norm=norm4)
+                im4 = ax4[1].pcolor(D_grd["dpg"]*1000,altgrid/1000, ambient_sd[:,:,1,0], cmap=cmap4c, norm=norm4c)
                 ax4[1].vlines(1000,0,10, colors='xkcd:fuchsia', linestyles='dashed',linewidth=lw)
                 ax4[1].add_artist(fig4_atb)
-                cbar =  plt.colorbar(im4,cax=cax4,cmap=cmap4, norm=norm4,boundaries=bounds4,ticks=bounds4)
-                cbar.set_ticklabels(boundsLbs4)    
+                cbar =  plt.colorbar(im4,cax=cax4,cmap=cmap4c, norm=norm4c,boundaries=bounds4c,ticks=bounds4c)
+                cbar.set_ticklabels(labels4c)
                 cbar.outline.set_linewidth(1.5)
                 cbar.ax.tick_params(length=8, width=1.5, which="major")
-                cbar.set_label(r"$\dfrac{{\rm d}S}{{\rm d} \log D} \ (\rm \mu m^2 \ cm^{-3})$",labelpad=-15)
-                fig4.savefig(f"{filename_prefix}-External_Closure_SDA_coarse_alt_{legid}_{ouput_filename_suffix}", dpi=300)
+                cbar.set_label(r"$\dfrac{{\rm d}S}{{\rm d} \log D} \ (\rm \mu m^2 \ cm^{-3})$",labelpad=2)
+                fig4.savefig(f"{filename_prefix}-External_Closure_SDA_coarse_alt_{legid}_{ouput_filename_suffix}", dpi=300, bbox_inches="tight")
                 for panls in range(len(ax4)):
                     for artist in ax4[panls].lines + ax4[panls].collections:
                         artist.remove()
                #
-                im5 = ax5[0].pcolor(D_grd["dpg"][finidx]*1000,altgrid/1000, fine_sd[:,finidx,2,0], cmap=cmap5, norm=norm5)
-                im5 = ax5[0].pcolor(coarse_diameter[crsidx]*1000,altgrid/1000, sd_c[:,crsidx,2,0], cmap=cmap5, norm=norm5)
+                im5 = ax5[0].pcolor(D_grd["dpg"]*1000,altgrid/1000, fine_sd[:,:,2,0], cmap=cmap5c, norm=norm5c)
                 ax5[0].vlines(1000,0,10, colors='xkcd:fuchsia', linestyles='dashed',linewidth=lw)    
                 ax5[0].add_artist(fig5_ata)   
-                im5 = ax5[1].pcolor(D_grd["dpg"][finidx]*1000,altgrid/1000, fine_sd_adj[:,finidx,2,0], cmap=cmap5, norm=norm5)
-                im5 = ax5[1].pcolor(coarse_diameter[crsidx]*1000,altgrid/1000, sd_c[:,crsidx,2,0], cmap=cmap5, norm=norm5)
+                im5 = ax5[1].pcolor(D_grd["dpg"]*1000,altgrid/1000, ambient_sd[:,:,2,0], cmap=cmap5c, norm=norm5c)
                 ax5[1].vlines(1000,0,10, colors='xkcd:fuchsia', linestyles='dashed',linewidth=lw)
                 ax5[1].add_artist(fig5_atb)
-                cbar =  plt.colorbar(im5,cax=cax5,cmap=cmap5, norm=norm5,boundaries=bounds5,ticks=bounds5)
-                cbar.set_ticklabels(boundsLbs5)    
+                cbar =  plt.colorbar(im5,cax=cax5,cmap=cmap5c, norm=norm5c,boundaries=bounds5c,ticks=bounds5c)
+                cbar.set_ticklabels(labels5c)
                 cbar.outline.set_linewidth(1.5)
                 cbar.ax.tick_params(length=8, width=1.5, which="major")
-                cbar.set_label(r"$\dfrac{{\rm d}V}{{\rm d} \log D} \ (\rm \mu m^3 \ cm^{-3})$",labelpad=0)
-                fig5.savefig(f"{filename_prefix}-External_Closure_SDV_coarse_alt_{legid}_{ouput_filename_suffix}", dpi=300)
+                cbar.set_label(r"$\dfrac{{\rm d}V}{{\rm d} \log D} \ (\rm \mu m^3 \ cm^{-3})$",labelpad=2)
+                fig5.savefig(f"{filename_prefix}-External_Closure_SDV_coarse_alt_{legid}_{ouput_filename_suffix}", dpi=300, bbox_inches="tight")
                 for panls in range(len(ax5)):
                     for artist in ax5[panls].lines + ax5[panls].collections:
                         artist.remove()
@@ -2585,8 +2749,8 @@ def CaseStudy(
         output_dictionary['sigma']['column']['Collocated_optical_N_IS_cm-3'] = np.squeeze(IS_col_data["N"][:,-1,1])
         output_dictionary['data']['column']['Collocated_optical_N_RSP_cm-3'] = np.squeeze(HSRL_col_data["N"][:,0])
         output_dictionary['sigma']['column']['Collocated_optical_N_RSP_cm-3'] = np.squeeze(HSRL_col_data["N"][:,1])   
-        output_dictionary['data']['column']['Collocated_accumulation_kext_IS_um2'] = np.squeeze(IS_col_data["crs"][:,0,1,0])
-        output_dictionary['sigma']['column']['Collocated_accumulation_kext_IS_um2'] = np.squeeze(IS_col_data["crs"][:,0,1,1])
+        output_dictionary['data']['column']['Collocated_accumulation_kext_IS_um2'] = np.squeeze(IS_col_data["crs"][:,-1,1,0])
+        output_dictionary['sigma']['column']['Collocated_accumulation_kext_IS_um2'] = np.squeeze(IS_col_data["crs"][:,-1,1,1])
         output_dictionary['data']['column']['Collocated_accumulation_kext_RSP_um2'] = np.squeeze(RSP_col_data["crs"][:,0,1,0])
         output_dictionary['sigma']['column']['Collocated_accumulation_kext_RSP_um2'] = np.squeeze(RSP_col_data["crs_unc"][:,0,1,0])
         output_dictionary['data']['column'][f'Collocated_accumulation_reff_IS_um'] = np.squeeze(IS_col_data["reff"][:,-1,0])
