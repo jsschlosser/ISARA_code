@@ -218,7 +218,7 @@ omitted:
 
 .. code-block:: console
 
-   python ISARA_Workflow.py --ambient ACTIVATE/configs/ambient_combined_all_flights.json --external ACTIVATE/configs/external_closure_all_flights.json
+   python ISARA_Workflow.py --ambient ACTIVATE/configs/ambient_combined_all_flights.json --external ACTIVATE/configs/external_closure_sphere_ss_dust_all_flights.json
 
 This command runs only ambient-product generation and external closure; it
 does not rerun retrieval, collation, or internal closure. The supplied ACTIVATE

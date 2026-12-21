@@ -1,7 +1,7 @@
 {
   "data_root": "B:/ISARA_Repo/ISARA_data_files",
   "campaign": "PACEPAX",
-  "output_subdirectory": "ExternalClosure/Sphere_kappa0-cri1-33",
+  "output_subdirectory": "ExternalClosure/SphereOnly",
   "primary_aircraft": "ER2",
   "secondary_aircraft": "CIRPAS-TO",
   "poi_subdirectory": "FlightData",
